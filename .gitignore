@@ -3,5 +3,12 @@ token.json
 .env
 data/
 .venv/
+.venv_phase4/
 __pycache__/
 *.py[cod]
+
+experiment_logs/
+agent_memory/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm

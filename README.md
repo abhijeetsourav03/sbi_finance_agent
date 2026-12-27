@@ -7,6 +7,11 @@ Automatically fetch SBI bank statements from Gmail, decrypt and validate Excel f
 Activate the virtual environment:
 
 ```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope Process
+```
+
+```powershell
 .venv\Scripts\Activate.ps1
 ```
 
