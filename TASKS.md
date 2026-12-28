@@ -1,0 +1,23 @@
+# Phase 2.1 plan and audit
+
+Initial branch `feature/phase-2.1-transaction-categorization` was renamed from v3, created from `feature/phase-2-statement-extraction-v2` at 815f31a. Clean working tree, no tracked automated tests. README describes the older Gmail pipeline. The five project memory documents on Phase 4 describe a different checkout. Use their exact money, provenance and sidecar conventions without importing the agent.
+
+## Audit before implementation
+
+* Gmail downloads allowed attachments with a message/part/name manifest. The default input is data/raw_statements, despite README's data/raw example. This identifies attachments, not identical bytes across downloads.
+* The legacy master expects a single sheet from encrypted Email_Statement Excel files. Its extractor is byte-identical to excel_reader and lacks extract_sheet and validate_statement. The conflicts list is commented out. Date and daily sequence can conflate different movements, and float conversion loses exact-money guarantees. Do not run this path for new uploads.
+* The categorizer uses static narration rules and produces categorized, monthly, review and overview sheets. It lacks personalized approval, rule versions and cross-source matching. Retain this CLI unchanged.
+* Reuse openpyxl, existing local Python environment, provider-independent master column names and exact IDs where supplied. Isolate uploads from Gmail, credentials, existing files and private statements. No AutoGen changes.
+
+## Milestones and acceptance
+
+1. **Statement Manager** — multi-file upload, isolated owner and profile, SHA-256 duplicate guard, exact normalized records with provenance, mapping, error history, coverage and overlap checks. Exercise synthetic CSV, XLSX, text PDF and Streamlit. Require local redacted samples before claiming provider support.
+2. **Reconciliation** — confirm bank ownership and statuses, prove exact matches, flag probable, ambiguous and unmatched cases, reconcile totals without double counting. Preserve original master.
+3. **Instructions and initial categorization** — validated declarative proposals, scope preview and approval, versioned rules, deterministic precedence, unknowns and provisional coverage. Test conflicts and exceptions.
+4. **Review Center** — resolve grouped and unusual items, corrections, exceptions, audit and undo. Test profile isolation and acknowledged unknowns.
+5. **Dataset Builder** — gate on review and reconciliation, reconcile sheet totals with integer paise and publish versioned workbooks plus schema sidecars in data/analysis_ready. No new chatbot.
+
+
+## Statement Manager result
+
+Implemented and tested generic statement intake on the Phase 2.1 branch. All 34 synthetic tests passed. Provider-specific validation remains open pending local redacted examples. Stop here for review before reconciliation.

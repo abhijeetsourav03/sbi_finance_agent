@@ -1,4 +1,34 @@
-# SBI Finance Agent — Phase 1 & Phase 2 v2
+# SBI Finance Agent
+
+## Phase 2.1 Statement Manager
+
+From the repository root, start the manager with the existing local Python environment.
+
+```powershell
+.\.venv\Scripts\python.exe -m streamlit run statement_manager.py --server.address 127.0.0.1 --browser.gatherUsageStats=false
+```
+
+For a fresh environment, install requirements-manager.txt first. The app uses Streamlit, openpyxl, PyMuPDF and Pydantic. SQLite ships with Python. Keep the app on localhost. Only import trusted files. The app does not scan existing workbooks or require Gmail credentials.
+
+1. Choose a provider and account alias. Select **+ New profile** to name an old account or mobile profile. Avoid typing private account numbers. The provider and profile apply to the whole upload batch.
+2. Choose multiple files from any folder. Click **Save files for review**. Originals go into the provider archive automatically. Re-uploading the same bytes under any filename in this workspace shows the original entry.
+3. Open each archived statement. Check its sheet, header row, source units, date order and mapped fields. Only one transaction sheet can be imported per file. Export additional sheets separately. Unrecognized columns can be assigned manually.
+4. Check the normalized records. **Import records** saves the entire selected table after validation. Invalid rows block the whole import. You can save the validation report or adjust mappings. Read failures stay in history.
+5. Inspect date spans and overlaps in **Coverage and overlaps**. No financial totals are calculated at this stage.
+
+### Try the synthetic example
+
+Set a separate workspace before launching the command above with `$env:STATEMENT_OWNER = "demo"`. Download the synthetic CSV from the sidebar and upload it as a test. Expect two records from 1 to 10 April 2025, a debit of 1009 paise and a pending credit of 300 paise. Upload the same file again and verify the count stays at two. Stop the server with Ctrl+C and remove the temporary setting with `Remove-Item Env:STATEMENT_OWNER` before starting your own workspace. The default owner is `local`.
+
+### Accepted formats
+
+UTF-8 CSV, XLSX and simple text PDFs with a consistent single table per page. Scanned, password-protected or complex documents need a different export. The generic reader requires a date plus either direction and positive amount or separate debit and credit columns. Date order supports ISO, DMY and MDY with optional 24-hour time. Amounts must be INR with up to two decimals or integer paise. Maximum upload is 20 MB per file, 50,000 rows, 150 columns and one million cells per table. No real UPI layout has been certified.
+
+Run the synthetic suite with `.\.venv\Scripts\python.exe -m pytest tests/test_statement_manager.py -q`. See [the audit and plan](TASKS.md) and [handover](PROJECT_HANDOVER.md).
+
+## Legacy Gmail and SBI pipeline
+
+The original instructions below describe the intended workflow. The current checkout has known extraction and master-builder issues listed in TASKS.md. The Statement Manager runs independently.
 
 Automatically fetch SBI bank statements from Gmail, decrypt and validate Excel files, consolidate transactions, and generate a categorized transaction workbook.
 
@@ -39,7 +69,7 @@ Fetch SBI Statement Attachments
     |
     v
 Encrypted SBI Excel Statements
-(data/raw/)
+(data/raw_statements/)
     |
     v
 Excel Decryption

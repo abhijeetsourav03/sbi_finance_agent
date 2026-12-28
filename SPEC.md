@@ -1,0 +1,7 @@
+# Local financial data preparation
+
+The Statement Manager stores source observations before reconciliation. The available providers are SBI, Other bank, Google Pay, PhonePe, Paytm, Navi, BHIM, CRED and Other. A provider selection identifies provenance. Only locally verified layouts qualify for provider adapters.
+
+The user chooses a local profile alias, uploads one or more files, checks suggested or manual mappings and confirms each file. Preserve filenames, original bytes and source records. Reject duplicates by SHA-256 within the owner's workspace. Block partial imports and show row errors. Preserve unknown fields as null. Keep currencies limited to INR and integer paise.
+
+The existing Gmail pipeline and original SBI workbooks remain separate. No live model, reconciliation, categorization or publication runs at intake. See [TASKS.md](TASKS.md) for later acceptance criteria.

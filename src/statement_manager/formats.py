@@ -1,0 +1,148 @@
+"""File readers for tabular exports. Provider adapters need verified examples."""
+import csv
+import io
+from collections.abc import Callable
+from datetime import datetime
+from xml.etree.ElementTree import iterparse
+from pathlib import Path
+from threading import Lock
+from zipfile import ZipFile
+
+import openpyxl
+
+Table = list[list[str]]
+Reader = Callable[[bytes], dict[str, Table]]
+PDF_LOCK = Lock()
+
+
+class FormatError(ValueError):
+    pass
+
+
+def bounded(rows, *, allow_empty: bool = False) -> Table:
+    result = []
+    cells = 0
+    for row in rows:
+        cells += len(row)
+        if len(row) > 150 or len(result) >= 50000 or cells > 1000000:
+            raise FormatError("Table exceeds 50,000 rows, 150 columns or one million cells.")
+        result.append(["" if v is None else v.isoformat() if isinstance(v, datetime)
+                       else str(v) for v in row])
+    if not result and not allow_empty:
+        raise FormatError("No rows found.")
+    return result
+
+
+def csv_tables(data: bytes) -> dict[str, Table]:
+    text = data.decode("utf-8-sig")
+    try:
+        delimiter = csv.Sniffer().sniff(text[:8192], delimiters=",;\t|").delimiter
+    except csv.Error:
+        delimiter = ","
+    return {"CSV": bounded(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, strict=True))}
+
+
+def excel_rows(sheet, archive: ZipFile):
+    """Keep numeric tokens exactly as stored, before Excel reader float conversion."""
+    numeric = {}
+    ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+    with archive.open(sheet._worksheet_path) as xml:
+        for _, element in iterparse(xml):
+            if element.tag == ns + "c":
+                if element.get("t", "n") == "n" and element.find(ns + "f") is None:
+                    numeric[element.get("r")] = element.findtext(ns + "v")
+                element.clear()
+            elif element.tag == ns + "row":
+                element.clear()
+    for row in sheet.rows:
+        result = []
+        for cell in row:
+            value = cell.value
+            if isinstance(value, (float, int)) and not isinstance(value, bool):
+                value = numeric.get(cell.coordinate)
+                if value is None:
+                    raise FormatError("Missing original numeric cell. Try a CSV export.")
+            elif isinstance(value, datetime) and not any(
+                token in cell.number_format.lower() for token in ("h", "s")
+            ) and value.time() == datetime.min.time():
+                value = value.date()
+            result.append(value)
+        yield result
+
+
+def excel_tables(data: bytes) -> dict[str, Table]:
+    with ZipFile(io.BytesIO(data)) as archive:
+        if sum(i.file_size for i in archive.infolist()) > 50_000_000:
+            raise FormatError("Expanded workbook exceeds 50 MB.")
+    book = openpyxl.load_workbook(io.BytesIO(data), read_only=True, keep_links=False)
+    try:
+        tables = {}
+        for sheet in book.worksheets:
+            if (sheet.max_column or 0) > 150 or (sheet.max_row or 0) > 50000:
+                raise FormatError("Worksheet exceeds table limits.")
+            sheet.reset_dimensions()
+            with ZipFile(io.BytesIO(data)) as archive:
+                tables[sheet.title] = bounded(excel_rows(sheet, archive), allow_empty=True)
+        return tables
+    finally:
+        book.close()
+
+
+def pdf_tables(data: bytes) -> dict[str, Table]:
+    """Require one consistent, text-based table per page. Never infer free-form rows."""
+    import pymupdf
+
+    rows = []
+    with PDF_LOCK, pymupdf.open(stream=data, filetype="pdf") as doc:
+        if doc.needs_pass or len(doc) > 100:
+            raise FormatError("Use an unlocked text PDF of at most 100 pages.")
+        for page in doc:
+            found = page.find_tables().tables
+            if len(found) != 1:
+                raise FormatError(f"Page {page.number + 1} needs one table. Try CSV or XLSX.")
+            # Table.extract can reorder punctuation in dates and decimal amounts.
+            # Read original words using their centers to avoid clipping descenders.
+            words = page.get_text("words", sort=True)
+            if len(words) > 5000 or len(found[0].cells) > 3000:
+                raise FormatError("PDF page too dense. Export a CSV or XLSX instead.")
+            table = []
+            remaining = set(range(len(words)))
+            for row in found[0].rows:
+                cells = []
+                for rect in row.cells:
+                    if rect is None:
+                        cells.append("")
+                        continue
+                    x0, y0, x1, y1 = rect
+                    indices = [i for i in sorted(remaining)
+                               if x0 <= (words[i][0] + words[i][2]) / 2 < x1
+                               and y0 <= (words[i][1] + words[i][3]) / 2 < y1]
+                    cells.append(" ".join(words[i][4] for i in indices))
+                    remaining.difference_update(indices)
+                table.append(cells)
+            if not table or remaining:
+                raise FormatError(f"Page {page.number + 1} has text outside the table. Try CSV or XLSX.")
+            if rows and table[0] != rows[0]:
+                raise FormatError("PDF page headers differ. Review the original.")
+            rows.extend(table[1:] if rows else table)
+    return {"PDF table": bounded(rows)}
+
+
+READERS: dict[str, Reader] = {".csv": csv_tables, ".xlsx": excel_tables, ".pdf": pdf_tables}
+ADAPTERS: dict[tuple[str, str], Reader] = {}
+
+
+def read_tables(provider: str, filename: str, data: bytes) -> dict[str, Table]:
+    suffix = Path(filename).suffix.lower()
+    reader = ADAPTERS.get((provider, suffix), READERS[suffix])
+    try:
+        tables = reader(data)
+    except (UnicodeError, csv.Error) as exc:
+        raise FormatError("Use UTF-8 CSV and check delimiters and quoting.") from exc
+    except FormatError:
+        raise
+    except Exception as exc:
+        raise FormatError("Unreadable, damaged or encrypted file. Use an unlocked export.") from exc
+    if not tables:
+        raise FormatError("No tables found.")
+    return tables

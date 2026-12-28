@@ -1,0 +1,186 @@
+"""Per-owner local archive. Only successful whole-table imports create observations."""
+from contextlib import contextmanager
+from datetime import date, timedelta
+from hashlib import sha256
+import json
+import ntpath
+from pathlib import Path, PureWindowsPath
+import sqlite3
+
+from .formats import READERS, read_tables
+from .normalize import normalize
+
+ROOT = Path(__file__).resolve().parents[2] / "data" / "statement_manager"
+PROVIDERS = {
+    "SBI": "banks/sbi", "Other bank": "banks/other",
+    "Google Pay": "upi/google_pay", "PhonePe": "upi/phonepe", "Paytm": "upi/paytm",
+    "Navi": "upi/navi", "BHIM": "upi/bhim", "CRED": "upi/cred", "Other": "other",
+}
+
+
+def prepare(root: Path = ROOT) -> None:
+    for location in PROVIDERS.values():
+        (root / location).mkdir(exist_ok=True, parents=True)
+
+
+def identity(label: str) -> str:
+    if not label.strip() or len(label) > 80:
+        raise ValueError("Use a nonempty local label of at most 80 characters.")
+    return sha256(label.strip().encode()).hexdigest()
+
+
+class Archive:
+    def __init__(self, root: Path, owner: str):
+        self.root = root.resolve()
+        self.owner = identity(owner)
+        prepare(self.root)
+        self.database = self.root / (self.owner + ".sqlite3")
+        with self.connect() as db:
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS imports(
+                    digest TEXT PRIMARY KEY, provider TEXT NOT NULL, profile TEXT NOT NULL,
+                    filename TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP,
+                    state TEXT DEFAULT 'Awaiting mapping', schema_info TEXT, config TEXT,
+                    errors TEXT, n INTEGER DEFAULT 0, first_day TEXT, last_day TEXT);
+                CREATE TABLE IF NOT EXISTS source_rows(
+                    digest TEXT REFERENCES imports, row_number INTEGER, cells TEXT NOT NULL,
+                    PRIMARY KEY(digest,row_number));
+                CREATE TABLE IF NOT EXISTS observations(
+                    id TEXT PRIMARY KEY, digest TEXT REFERENCES imports, row_number INTEGER,
+                    day TEXT NOT NULL, amount_paise INTEGER NOT NULL CHECK(amount_paise>0),
+                    direction TEXT NOT NULL, payload TEXT NOT NULL,
+                    FOREIGN KEY(digest,row_number) REFERENCES source_rows);
+            """)
+
+    @contextmanager
+    def connect(self):
+        db = sqlite3.connect(self.database, timeout=10)
+        db.row_factory = sqlite3.Row
+        try:
+            db.execute("PRAGMA foreign_keys=ON")
+            with db:
+                yield db
+        finally:
+            db.close()
+
+    def path(self, item: dict) -> Path:
+        folder = self.root / PROVIDERS[item["provider"]] / self.owner[:24] / identity(item["profile"])[:24]
+        path = folder / item["digest"] / item["filename"]
+        if not path.resolve().is_relative_to(self.root) or path.resolve() != path:
+            raise ValueError("Archive path must stay inside this workspace.")
+        return path
+
+    def receive(self, provider: str, profile: str, filename: str, data: bytes) -> tuple[str, bool]:
+        name = PureWindowsPath(filename)
+        reserved = ntpath.isreserved(filename) if hasattr(ntpath, "isreserved") else name.is_reserved()
+        if (not filename or name.name != filename or reserved
+                or any(c in '<>:"/\\|?*' or ord(c) < 32 for c in filename)
+                or name.suffix.lower() not in READERS):
+            raise ValueError("Use a plain CSV, XLSX or PDF filename without path components.")
+        if not data or len(data) > 20 * 1024**2:
+            raise ValueError("Select a nonempty file up to 20 MB.")
+        digest = sha256(data).hexdigest()
+        item = dict(provider=provider, profile=profile.strip(), filename=filename, digest=digest)
+        path = self.path(item)
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM imports WHERE digest=?", (digest,)).fetchone():
+                return digest, False
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.exists():
+                if sha256(path.read_bytes()).hexdigest() != digest:
+                    raise ValueError("Archive mismatch. Check the local copy.")
+            else:
+                with path.open("xb") as output:
+                    output.write(data)
+            db.execute("""INSERT INTO imports(digest,provider,profile,filename)
+                          VALUES(:digest,:provider,:profile,:filename)""", item)
+        return digest, True
+
+    def history(self) -> list[dict]:
+        with self.connect() as db:
+            return [dict(row) for row in db.execute("SELECT * FROM imports ORDER BY rowid DESC")]
+
+    def item(self, digest: str) -> dict:
+        with self.connect() as db:
+            row = db.execute("SELECT * FROM imports WHERE digest=?", (digest,)).fetchone()
+            if row is None:
+                raise ValueError("Unknown file in this workspace.")
+            return dict(row)
+
+    def inspect(self, digest: str) -> dict:
+        item = self.item(digest)
+        try:
+            data = self.path(item).read_bytes()
+            if sha256(data).hexdigest() != digest:
+                raise ValueError("Archive checksum mismatch.")
+            tables = read_tables(item["provider"], item["filename"], data)
+        except (OSError, ValueError) as exc:
+            message = "Cannot open archived file." if isinstance(exc, OSError) else str(exc)
+            with self.connect() as db:
+                db.execute("""UPDATE imports SET state='Read error',errors=?
+                              WHERE digest=? AND state!='Imported'""", (message, digest))
+            raise ValueError(message) from None
+        with self.connect() as db:
+            db.execute("""UPDATE imports SET schema_info=?,state='Awaiting mapping',errors=NULL
+                          WHERE digest=? AND state IN ('Awaiting mapping','Read error')""",
+                       (json.dumps({k: v[0] if v else [] for k, v in tables.items()}), digest))
+        return tables
+
+    def preview(self, digest: str, tables: dict, config: dict):
+        item = self.item(digest)
+        source = {k: item[k] for k in ("provider", "profile", "filename")}
+        sheet = config["sheet"]
+        return normalize(tables[sheet], config["header"], config["mapping"],
+                         config["unit"], config["order"], dict(source, sha256=digest, sheet=sheet))
+
+    def save(self, digest: str, config: dict) -> int:
+        tables = self.inspect(digest)
+        rows = tables[config["sheet"]]
+        records, errors = self.preview(digest, tables, config)
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT state FROM imports WHERE digest=?", (digest,)).fetchone()[0] == "Imported":
+                return 0
+            db.execute("UPDATE imports SET config=?,schema_info=? WHERE digest=?",
+                       (json.dumps(config), json.dumps({config["sheet"]: rows[config["header"]]}), digest))
+            if errors:
+                db.execute("UPDATE imports SET state='Validation failed',errors=? WHERE digest=?",
+                           (json.dumps(errors), digest))
+                return 0
+            db.executemany("INSERT INTO source_rows VALUES(?,?,?)",
+                           ((digest, n, json.dumps(row)) for n, row in enumerate(rows, 1)))
+            db.executemany("INSERT INTO observations VALUES(?,?,?,?,?,?,?)",
+                           ((r.observation_id, digest, r.row_number, r.transaction_date.isoformat(),
+                             r.amount_paise, r.direction, r.model_dump_json()) for r in records))
+            days = [r.transaction_date for r in records]
+            db.execute("""UPDATE imports SET state='Imported',errors=NULL,n=?,first_day=?,last_day=?
+                          WHERE digest=?""", (len(records), min(days).isoformat(), max(days).isoformat(), digest))
+        return len(records)
+
+    def records(self, digest: str) -> list[dict]:
+        with self.connect() as db:
+            return [json.loads(r[0]) for r in db.execute(
+                "SELECT payload FROM observations WHERE digest=? ORDER BY row_number", (digest,))]
+
+
+def coverage(history: list[dict]) -> list[dict]:
+    """Compare observed spans within each provider/profile, including nested intervals."""
+    ends = {}
+    result = []
+    for row in sorted((r for r in history if r["state"] == "Imported"), key=lambda r: r["first_day"]):
+        key = row["provider"], row["profile"]
+        start, end = map(date.fromisoformat, (row["first_day"], row["last_day"]))
+        previous = ends.get(key)
+        note = "First observed span"
+        if previous:
+            if start <= previous:
+                note = f"Overlap {start} to {min(previous, end)}"
+            elif (start - previous).days > 1:
+                note = f"Possible gap {previous + timedelta(days=1)} to {start - timedelta(days=1)}"
+            else:
+                note = "Adjacent"
+        ends[key] = max(previous, end) if previous else end
+        result.append(dict(provider=key[0], profile=key[1], filename=row["filename"],
+                           first=start, last=end, coverage=note))
+    return result
