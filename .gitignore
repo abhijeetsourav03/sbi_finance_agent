@@ -45,3 +45,5 @@ __pycache__/
 apps/android/**/build/
 *.apk
 *.aab
+/.local-android-tools/
+apps/android/test-output/
