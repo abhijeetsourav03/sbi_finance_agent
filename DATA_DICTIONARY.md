@@ -21,3 +21,9 @@ One approved version per owner database, provider, profile, file extension and h
 Provider-v1 config stores the selected table, header index, metadata count and review reasons keyed by 1-based source row. Held rows are accessible through source_rows without creating directional observations. Supporting Google CSVs stay at file level, outside observations.
 
 Paytm uses explicit signs and preserves the supplied UPI reference. PhonePe supplies direction, provider ID, instrument and UPI reference. Navi logical rows carry a PDF page number and the labelled UPI transaction ID. Google activity stores the reported status if recognized and the explicit IST timestamp. Activity descriptions are evidence, not verified merchant identities.
+
+## SBI enrichment and review
+
+Normalized displays use rupees with two decimals. Storage retains amount_paise as an integer. Original previews and source units remain unchanged. The enriched ledger preserves SBI column values and order, appending Match, Evidence, Review required and UPI fields. Match values are Exact, Confirmed, Probable, Ambiguous and Unmatched. Only Exact and Confirmed carry linked source data. Review required indicates open candidate links. Held source rows and unmatched observations are separate sheets.
+
+The owner database records match_events in event order. Scope binds the bank workbook hash, source labels and hashes and optional account suffix. A null observation ID undoes a confirmation.

@@ -34,3 +34,7 @@ Approved layouts now persist in each owner's SQLite archive. Choose Remember bef
 Verified the local previews for Google Pay activity HTML, Paytm transaction XLSX, PhonePe transaction CSV and Navi text PDF. This was a read-only validation of provider layouts. No personal rows, paths, balances or live SQLite database are included in the commit. The user confirms profile assignment and import in Streamlit. BHIM and CRED remain unverified.
 
 The combined suite passed 60 synthetic tests. A temporary loopback Streamlit instance displayed the folder picker and retained layout suggestions. An AppTest confirmed folder intake with a synthetic file and a separate import action. No bank reconciliation, automatic categorization or remote calls were performed.
+
+## SBI enrichment and review
+
+The sidebar now includes SBI enrichment. Automated coverage uses synthetic fixtures, including exact, ambiguous and duplicate links, human approval, SQLite isolation, undo, rupee display and workbook readback. The original workbook is read only. No live data validation or categorization was performed for this milestone. The report preserves field values without copying workbook formatting or formulas. It uses the existing workbook reader size limits. See README for the run and export workflow.

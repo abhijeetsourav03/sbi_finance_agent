@@ -6,6 +6,8 @@ import sqlite3
 
 import streamlit as st
 
+from src.statement_manager.enrichment import display
+from src.statement_manager.review_ui import render
 from src.statement_manager.inbox import candidates, receive_local
 from src.statement_manager.providers import recognize, supplementary
 from src.statement_manager.normalize import ALIASES
@@ -14,14 +16,15 @@ from src.statement_manager.storage import Archive, PROVIDERS, ROOT, coverage
 
 
 def show_rows(rows: list[dict], key: str) -> None:
+    rows = [display(row) for row in rows]
     query = st.text_input("Search records", key=f"find-{key}").casefold().strip()
     if query:
         rows = [r for r in rows if any(query in str(v).casefold() for v in r.values() if v is not None)]
     pages = max(1, (len(rows) + 49) // 50)
     page = st.number_input("Page", 1, pages, key=f"page-{key}-{pages}") if pages > 1 else 1
-    st.caption(f"{len(rows):,} records · page {page} of {pages} · amounts in paise")
+    st.caption(f"{len(rows):,} records · page {page} of {pages} · amounts in rupees")
     st.dataframe(rows[(page - 1) * 50:page * 50], hide_index=True,
-                 alt="Normalized records with exact paise, dates, source fields and provenance")
+                 alt="Normalized records with rupee amounts, dates, source fields and provenance")
 
 
 def upload(archive: Archive, provider: str, profile: str) -> None:
@@ -304,6 +307,9 @@ st.caption("Local archive  /  Import history  /  Source observations before reco
 try:
     archive = Archive(Path(os.environ.get("STATEMENT_ROOT", ROOT)), os.environ.get("STATEMENT_OWNER", "local"))
     history = archive.history()
+    if st.sidebar.radio("Workspace", ["Statement Manager", "SBI enrichment"], key="workspace") == "SBI enrichment":
+        render(archive, history, show_rows)
+        st.stop()
     with st.sidebar:
         st.subheader("Import destination")
         provider = st.selectbox("Provider", list(PROVIDERS), key="provider")

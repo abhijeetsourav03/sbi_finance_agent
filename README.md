@@ -2,6 +2,16 @@
 
 ## Phase 2.1 Statement Manager
 
+### SBI enrichment
+
+Start the app with the command below and select **SBI enrichment** in the sidebar. The local workspace offers data/processed/sbi_master_transactions.xlsx. Other workspaces require an uploaded master. Select one copy of each UPI export for the account. Choose imported files for named profiles or recognized folder files for a read-only comparison. Skip ancillary Takeout CSVs. Confirm the account selection and click **Compare transactions**.
+
+Review possible matches before confirming them. Account suffix filtering only helps where the payment instrument identifies an account. Existing archived observations retain their original fields. Use folder files to include newly supported instrument fields. Confirmations and undo events persist for the same owner, workbook bytes, source selection and account filter.
+
+**Validate and build workbook** creates a downloadable reconciliation report. The default local workspace can also save data/processed/sbi_enriched_transactions.xlsx once without overwriting any existing file. Check the Validation Report for discontinuities in the original running balance. This is a provisional ledger. Review unresolved observations separately before categorization.
+
+### Startup and import
+
 From the repository root, start the manager with the existing local Python environment.
 
 ```powershell
@@ -38,7 +48,7 @@ For the same owner, provider, profile and file type, a future file with the same
 
 ### Try the synthetic example
 
-Set a separate workspace before launching the command above with `$env:STATEMENT_OWNER = "demo"`. Download the synthetic CSV from the sidebar and upload it as a test. Expect two records from 1 to 10 April 2025, a debit of 1009 paise and a pending credit of 300 paise. Upload the same file again and verify the count stays at two. Stop the server with Ctrl+C and remove the temporary setting with `Remove-Item Env:STATEMENT_OWNER` before starting your own workspace. The default owner is `local`.
+Set a separate workspace before launching the command above with `$env:STATEMENT_OWNER = "demo"`. Download the synthetic CSV from the sidebar and upload it as a test. Expect two records from 1 to 10 April 2025, a debit of ₹10.09 and a pending credit of ₹3.00. Upload the same file again and verify the count stays at two. Stop the server with Ctrl+C and remove the temporary setting with `Remove-Item Env:STATEMENT_OWNER` before starting your own workspace. The default owner is `local`.
 
 ### Accepted formats
 

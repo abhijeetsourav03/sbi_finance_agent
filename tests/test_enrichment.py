@@ -1,0 +1,145 @@
+"""No real statements are needed."""
+from io import BytesIO
+
+from openpyxl import Workbook, load_workbook
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from src.statement_manager.enrichment import master, reconcile, display, rupees
+from src.statement_manager.providers import PHONEPE
+from src.statement_manager.report import FIELDS, workbook
+from src.statement_manager.storage import Archive
+from src.statement_manager.review_ui import collect, sources
+
+
+def sample(count=1, amount="10.09", duplicate=False):
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Master Transactions"
+    sheet.append(["transaction_id", "date", "details", "reference", "debit", "credit", "balance"])
+    for i in range(count):
+        sheet.append(["0" if duplicate else str(i), "2025-01-01", "UPI/DR/000123456789", None,
+                      amount, None, ["89.91", "79.82"][i]])
+    buf = BytesIO()
+    book.save(buf)
+    return buf.getvalue()
+
+
+def observation(i="a", **overrides):
+    row = dict.fromkeys(FIELDS)
+    row.update(observation_id=i, transaction_date="2025-01-01", direction="debit",
+               amount_paise=1009, upi_reference="000123456789", narration="=1+2")
+    row.update(overrides)
+    return row
+
+
+def test_display():
+    assert rupees(12345678) == "\u20b91,23,456.78"
+    assert rupees(-1) == "-\u20b90.01"
+    row = {"amount_paise": 1009}
+    assert display(row) == {"Amount (INR)": "\u20b910.09"} and row["amount_paise"] == 1009
+
+
+def test_exact_and_duplicate():
+    bank = master(sample())
+    result = reconcile(bank, [observation(), observation("b")])
+    assert result.counts == {"Exact": 1}
+    report = load_workbook(BytesIO(workbook(result)))
+    assert report["Duplicate Observations"].max_row == 2
+    sheet = report.worksheets[0]
+    assert sheet.max_row == 2 and sheet["E2"].value == 10.09 and "\u20b9" in sheet["E2"].number_format
+    assert next(c for c in sheet[2] if c.value == "=1+2").data_type == "s"
+    assert dict(report["Reconciliation Summary"].values)["Opening (derived)"] == 100
+
+
+@pytest.mark.parametrize("change", [
+    dict(transaction_date="2025-01-02"), dict(amount_paise=1008), dict(direction="credit"),
+    dict(upi_reference="111111111111"), dict(status="failed"), dict(status="Pending"),
+    dict(payment_method="UPI Lite"), dict(status="refunded"), dict(status="reversed")])
+def test_incompatible(change):
+    result = reconcile(master(sample()), [observation(**change)])
+    assert result.status("0") == "Unmatched"
+    assert load_workbook(BytesIO(workbook(result)))["Unmatched UPI Observations"].max_row == 2
+
+
+def test_competing_and_manual():
+    bank = master(sample(2))
+    items = [observation()]
+    assert reconcile(bank, items).counts == {"Ambiguous": 2}
+    assert reconcile(bank, items, {"0": "a"}).counts == {"Confirmed": 1, "Unmatched": 1}
+    with pytest.raises(ValueError):
+        reconcile(bank, items, {"0": "a", "1": "a"})
+    assert reconcile(master(sample()), [observation(upi_reference=None)]).counts == {"Probable": 1}
+
+
+def test_invalid_master():
+    with pytest.raises(ValueError):
+        master(sample(2, duplicate=True))
+    with pytest.raises(ValueError):
+        master(sample(amount="0.001"))
+
+
+def test_workspace(tmp_path, monkeypatch):
+    root = tmp_path / "statement_manager"
+    archive = Archive(root, "local")
+    monkeypatch.setenv("STATEMENT_ROOT", str(root))
+    monkeypatch.setenv("STATEMENT_OWNER", "local")
+    (tmp_path / "processed").mkdir()
+    path = tmp_path / "processed" / "sbi_master_transactions.xlsx"
+    original = sample()
+    path.write_bytes(original)
+    file = root / "upi/phonepe/sample.csv"
+    file.write_text(",".join(PHONEPE)+"\n01/01/2025,09:00,Test,ABC,,debit,UPI,10.09\n")
+    files = sources(archive, [])
+    assert not sources(Archive(root, "other"), [])
+    assert collect(archive, files)[0][0]["amount_paise"] == 1009
+    app = AppTest.from_file("../statement_manager.py", default_timeout=15).run()
+    app.radio(key="workspace").set_value("SBI enrichment").run()
+    app.multiselect[0].select(next(iter(files))).run()
+    app.checkbox[0].check().run()
+    app.button[0].click().run()
+    assert not app.exception and not app.error and app.metric[3].value == "1"
+    app.selectbox[1].select_index(0).run()
+    app.button[1].click().run()
+    assert app.metric[2].value == "1"
+    app.checkbox[-1].check().run()
+    app.button[-1].click().run()
+    saved = path.with_name("sbi_enriched_transactions.xlsx")
+    assert load_workbook(saved)["Confirmed Matches"].max_row == 2
+    app.button[-1].click().run()
+    assert app.warning
+    assert not app.exception and not app.error and path.read_bytes() == original
+
+
+def test_instruments_and_account():
+    bank = master(sample())
+    for method in ("HDFC Bank", "SBI xxxx1234"):
+        result = reconcile(bank, [observation(payment_method=method)], account="4444")
+        assert not result.links and not result.choices
+    assert reconcile(bank, [observation(payment_method="SBI xxxx4444")], account="4444").links
+
+
+def test_decision_log(tmp_path):
+    first = Archive(tmp_path, "first")
+    first.decide("scope", {}, "1", "a")
+    again = Archive(tmp_path, "first")
+    assert again.decisions("scope") == {"1": "a"}
+    assert not again.decisions("other") and not Archive(tmp_path, "second").decisions("scope")
+    with pytest.raises(ValueError):
+        first.decide("scope", {}, "2", "a")
+    again.decide("scope", {"1": "a"}, "1", None)
+    assert not first.decisions("scope")
+
+
+def test_unrelated_number_is_not_an_exact_reference():
+    bank = master(sample())
+    bank["0"]["details"] = "UPI payment to account 000123456789"
+    assert reconcile(bank, [observation()]).status("0") == "Probable"
+
+
+def test_same_day_amount_tie_broken_by_ref():
+    bank = master(sample(2))
+    bank["1"]["details"] = "UPI/DR/123456789012"
+    result = reconcile(bank, [observation(), observation("b", upi_reference="123456789012")])
+    assert result.links["0"][0] == "a" and result.links["1"][0] == "b"
+    assert result.counts == {"Exact": 2}

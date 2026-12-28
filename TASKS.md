@@ -36,3 +36,7 @@ Verify opt-in persistence across restarts, reordering, scope isolation, changed 
 ## UPI export follow-up
 
 Implemented folder discovery and deterministic previews for four observed provider layouts. Verified synthetic import and local read-only previews. Pending BHIM and CRED samples, owner confirmation of payment profiles, and later reconciliation of held and overlapping events.
+
+## SBI enrichment and review
+
+Implemented the first SBI reconciliation milestone with rupee display, exact links, per-owner review decisions and a separate verified workbook. Remaining work includes validating real workbook compatibility and match coverage, richer account and identifier recognition, then personalized instructions and provisional categorization.

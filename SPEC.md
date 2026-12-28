@@ -15,3 +15,7 @@ Default to zero model calls. Reuse only explicitly approved layouts. Revalidate 
 ## Folder workflow
 
 For the local workspace, discover provider files including nested export folders. Require explicit profile selection and separate preview and import steps. Keep unclear payment directions, non-payment activity and supplementary exports out of directional totals. Never execute uploaded HTML or infer transaction success from missing status.
+
+## SBI enrichment and review
+
+Enrichment is explicitly initiated after intake. Preserve every SBI movement and never add observations to its totals. Require equal date, exact amount and direction before considering references. Keep conflicts, uncertain matches and non-final payment statuses separate. Present money in rupees while retaining exact arithmetic.

@@ -53,6 +53,10 @@ class Archive:
                 CREATE TABLE IF NOT EXISTS source_rows(
                     digest TEXT REFERENCES imports, row_number INTEGER, cells TEXT NOT NULL,
                     PRIMARY KEY(digest,row_number));
+                CREATE TABLE IF NOT EXISTS match_events(
+                    event INTEGER PRIMARY KEY, scope TEXT NOT NULL,
+                    bank_id TEXT NOT NULL, observation_id TEXT,
+                    created TEXT DEFAULT CURRENT_TIMESTAMP);
                 CREATE TABLE IF NOT EXISTS observations(
                     id TEXT PRIMARY KEY, digest TEXT REFERENCES imports, row_number INTEGER,
                     day TEXT NOT NULL, amount_paise INTEGER NOT NULL CHECK(amount_paise>0),
@@ -105,6 +109,25 @@ class Archive:
             db.execute("""INSERT INTO imports(digest,provider,profile,filename)
                           VALUES(:digest,:provider,:profile,:filename)""", item)
         return digest, True
+
+    def decisions(self, scope):
+        active = {}
+        with self.connect() as db:
+            for key, obs in db.execute(
+                    "SELECT bank_id, observation_id FROM match_events WHERE scope=? ORDER BY event", (scope,)):
+                if obs is None:
+                    active.pop(key, None)
+                else:
+                    active[key] = obs
+        return active
+
+    def decide(self, scope, previous, key, obs):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if previous != self.decisions(scope):
+                raise ValueError("Another session changed the matches. Refresh and check again.")
+            db.execute("INSERT INTO match_events(scope,bank_id,observation_id) VALUES(?,?,?)",
+                       (scope, key, obs))
 
     def history(self) -> list[dict]:
         with self.connect() as db:

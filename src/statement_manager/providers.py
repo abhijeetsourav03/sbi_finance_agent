@@ -36,14 +36,14 @@ class Export:
 
 
 def paytm(row):
-    day, clock, text, _, _, money, ref, order, remarks, _, comment = row
+    day, clock, text, _, account, money, ref, order, remarks, _, comment = row
     money = money.strip()
     if not money.startswith(("+", "-")):
         if re.match(r"(?i)^(money (un)?blocked for|transferred to self)\b", text) and paise(money, "INR"):
             return "Unsigned hold, release or self-transfer. Direction unverified."
         raise ValueError
     notes = "\n".join(v for v in (remarks, comment) if v)
-    return [day+" "+clock, money[1:], "credit" if money[0]=="+" else "debit", text, order, ref, "", notes]
+    return [day+" "+clock, money[1:], "credit" if money[0]=="+" else "debit", text, order, ref, account, notes]
 
 
 def phonepe(row):
@@ -67,14 +67,14 @@ def google(row):
 
 
 def navi(row):
-    day, clock, text, _, money, _ = row
+    day, clock, text, account, money, _ = row
     date = timestamp(day+" "+clock, ["%d %b %Y %I:%M %p"])
     match = re.match(r"^(Paid to|Received from)\b", text, re.I)
     ids = re.findall(r"(?im)^UPI txn ID:\s*(\d{12})\s*$", text)
     if not match or len(ids) != 1 or not money.startswith("\u20b9"):
         raise ValueError
     return [date, money, "debit" if match[1].lower()=="paid to" else "credit",
-            text, "", "", "", "", "", ids[0]]
+            text, "", "", account, "", "", ids[0]]
 
 
 LAYOUTS = {

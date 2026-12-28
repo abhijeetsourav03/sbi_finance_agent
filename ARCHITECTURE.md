@@ -28,3 +28,9 @@ For unfamiliar layouts only, a user action can send up to 16 selected, filtered 
 `inbox.py` enumerates only the selected UPI drop folder for the default owner. It excludes managed hash directories and symlinks. A confirmed selection goes through Archive.receive, sharing the existing upload hash and profile rules.
 
 `exports.py` extracts Google activity cells and Navi page rows. `providers.py` recognizes supported table signatures and creates a row-aligned projection for the same strict normalizer. Missing status remains null. Recognized layouts use deterministic parsing without model calls. Metadata, held events and extra worksheets are retained in the archived originals. Unexpected transaction formats block the file. The original generic mapping workflow remains available for other tabular layouts.
+
+## SBI enrichment and review
+
+The separate SBI enrichment workspace reads the master and selected archived observations or preview-only folder exports. The matcher indexes by date then exact amount and direction. A unique shared 12-digit reference with UPI context can link automatically. Competing candidates stay open. VPA, merchant, counterparty and time are supporting evidence. Missing status remains unknown. Checks for other instruments and accounts are partial. The user verifies the file selection.
+
+The report writer builds a new workbook, checks one-to-one links and rereads original SBI columns, including every debit, credit and balance. Only SBI rows contribute to totals. No AI calls or changes to Gmail, AutoGen or the legacy builder.
