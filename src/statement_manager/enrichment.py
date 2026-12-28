@@ -134,7 +134,6 @@ class Result:
     observations: dict
     links: dict
     choices: dict
-    issues: dict
 
     def status(self, key):
         if key in self.links:
@@ -153,23 +152,18 @@ def reconcile(bank, records, approved=None, account=""):
     observations = {o["observation_id"]: o for o in records}
     if len(observations) != len(records):
         raise ValueError("Select each source observation once.")
-    issues, seen = {}, {}
+    seen = set()
     by_day = defaultdict(lambda: defaultdict(list))
     for i, o in observations.items():
-        reason = hold(o)
         suffix = account_suffix(o["payment_method"] or "")
-        if account and suffix and suffix != account:
-            reason = "Different account suffix"
-        if reason:
-            issues[i] = reason
+        if hold(o) or (account and suffix and suffix != account):
             continue
         key = (o["transaction_date"], o["amount_paise"], o["direction"])
         sig = (*key, tuple(sorted(identifiers(o))))
         if sig[-1] and sig in seen:
-            issues[i] = "Duplicate of " + seen[sig]
             continue
         if sig[-1]:
-            seen[sig] = i
+            seen.add(sig)
         by_day[key[0]][key[1:]].append(i)
 
     exact, edges = defaultdict(list), defaultdict(dict)
@@ -190,7 +184,6 @@ def reconcile(bank, records, approved=None, account=""):
             if "upi" not in text and not numbers.intersection(other):
                 continue
             if numbers and other and numbers.isdisjoint(other):
-                issues[i] = "Conflicting SBI reference"
                 continue
             proof = "Same date, amount and direction"
             if numbers & other:
@@ -213,6 +206,7 @@ def reconcile(bank, records, approved=None, account=""):
         used.add(i)
     choices = {k: {i: proof for i, proof in options.items() if i not in used}
                for k, options in edges.items() if k not in links}
-    for i in used | {i for ids in choices.values() for i in ids}:
-        issues.pop(i, None)
-    return Result(bank, observations, links, choices, issues)
+    # Downstream review and categorization can only see evidence for an SBI row.
+    relevant = used | {i for ids in choices.values() for i in ids}
+    evidence = {i: o for i, o in observations.items() if i in relevant}
+    return Result(bank, evidence, links, choices)

@@ -48,7 +48,7 @@ def test_exact_and_duplicate():
     result = reconcile(bank, [observation(), observation("b")])
     assert result.counts == {"Exact": 1}
     report = load_workbook(BytesIO(workbook(result)))
-    assert report["Duplicate Observations"].max_row == 2
+    assert set(result.observations) == {"a"} and "Duplicate Observations" not in report.sheetnames
     sheet = report.worksheets[0]
     assert sheet.max_row == 2 and sheet["E2"].value == 10.09 and "\u20b9" in sheet["E2"].number_format
     assert next(c for c in sheet[2] if c.value == "=1+2").data_type == "s"
@@ -62,7 +62,8 @@ def test_exact_and_duplicate():
 def test_incompatible(change):
     result = reconcile(master(sample()), [observation(**change)])
     assert result.status("0") == "Unmatched"
-    assert load_workbook(BytesIO(workbook(result)))["Unmatched UPI Observations"].max_row == 2
+    assert not result.observations and not result.choices
+    assert "Unmatched UPI Observations" not in load_workbook(BytesIO(workbook(result))).sheetnames
 
 
 def test_competing_and_manual():
@@ -95,7 +96,7 @@ def test_workspace(tmp_path, monkeypatch):
     file.write_text(",".join(PHONEPE)+"\n01/01/2025,09:00,Test,ABC,,debit,UPI,10.09\n")
     files = sources(archive, [])
     assert not sources(Archive(root, "other"), [])
-    assert collect(archive, files)[0][0]["amount_paise"] == 1009
+    assert collect(archive, files)[0]["amount_paise"] == 1009
     app = AppTest.from_file("../statement_manager.py", default_timeout=15).run()
     app.radio(key="workspace").set_value("SBI enrichment").run()
     app.multiselect[0].select(next(iter(files))).run()
@@ -176,3 +177,28 @@ def test_inr_text_and_balance_artifact():
     bank = master(buf.getvalue())
     assert bank.corrected_cells == [(2, "balance")]
     assert bank["0"]["balance"] == "-64.01" and bank["0"]["debit"] == "123456.78"
+
+
+def test_extra_upi_data_cannot_change_sbi_report():
+    bank = master(sample(2))
+    bank["1"]["details"] = "ATM withdrawal"
+    linked = observation(merchant="Verified merchant", notes="Receipt")
+    baseline = excel_tables(workbook(reconcile(bank, [linked])))
+    result = reconcile(bank, [
+        linked,
+        observation("extra", amount_paise=2000, merchant="Unrelated"),
+        observation("duplicate", merchant="Duplicate"),
+        observation("failed", status="failed"),
+        observation("unknown", upi_reference=None),
+    ])
+    report = excel_tables(workbook(result))
+    assert report == baseline
+    assert set(result.observations) == {"a"}
+    assert result.counts == {"Exact": 1, "Unmatched": 1}
+    headers, enriched, atm = report["Enriched Transactions"]
+    assert "UPI amount (INR)" not in headers
+    assert enriched[headers.index("UPI merchant")] == "Verified merchant"
+    assert enriched[headers.index("UPI notes")] == "Receipt"
+    assert atm[headers.index("Match")] == "Unmatched"
+    assert "Held Source Rows" not in report
+    assert dict(report["Reconciliation Summary"])["Debit"] == "20.18"

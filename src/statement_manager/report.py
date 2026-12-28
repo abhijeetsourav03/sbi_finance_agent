@@ -12,6 +12,7 @@ from .normalize import Observation
 
 FIELDS = [k for k in Observation.model_fields if k != "canonical_transaction_id"]
 LABELS = ["UPI " + ("amount (INR)" if k == "amount_paise" else k) for k in FIELDS]
+LEDGER_FIELDS = [k for k in FIELDS if k not in {"transaction_date", "amount_paise", "direction"}]
 MONEY = {"debit", "credit", "balance", "UPI amount (INR)"}
 
 
@@ -31,11 +32,11 @@ def append(sheet, row, headers):
     sheet.append(cells)
 
 
-def workbook(result, held=()):
+def workbook(result):
     book = Workbook()
     book.remove(book.active)
     columns = list(next(iter(result.bank.values())))
-    headers = columns + ["Match", "Evidence", "Review required"] + LABELS
+    headers = columns + ["Match", "Evidence", "Review required"] + ["UPI " + k for k in LEDGER_FIELDS]
     if len(set(headers)) != len(headers):
         raise ValueError("SBI fields overlap enrichment columns.")
     for name, labels in [
@@ -44,12 +45,9 @@ def workbook(result, held=()):
         ("Probable Matches", ["transaction_id", "Match", "Evidence"] + LABELS),
         ("Ambiguous Matches", ["transaction_id", "Match", "Evidence"] + LABELS),
         ("Unmatched SBI Transactions", columns),
-        ("Unmatched UPI Observations", ["Reason"] + LABELS),
-        ("Duplicate Observations", ["Reason"] + LABELS),
         ("Reconciliation Summary", ["Measure", "Value"]),
         ("Validation Report", ["Check", "Result"]),
         ("Confirmed Matches", ["transaction_id", "Match", "Evidence"] + LABELS),
-        ("Held Source Rows", ["Source", "SHA256", "Row", "Reason"]),
     ]:
         sheet = book.create_sheet(name)
         sheet.append(labels)
@@ -70,25 +68,16 @@ def workbook(result, held=()):
         if k in result.links:
             i, _, proof = result.links[k]
             linked.add(i)
-            extra = source(i)
+            extra = [result.observations[i][field] for field in LEDGER_FIELDS]
             options = {i: proof}
         elif not options:
             append(book["Unmatched SBI Transactions"], original, columns)
         append(book.worksheets[0], original + [status, proof, bool(options and not extra)] + extra, headers)
         for i, evidence in options.items():
             append(book[status + " Matches"], [k, status, evidence] + source(i), [""]*3 + LABELS)
-    for i in result.observations:
-        if i in linked or i in result.degree:
-            continue
-        reason = result.issues.get(i, "No available SBI match")
-        name = "Duplicate Observations" if reason.startswith("Duplicate") else "Unmatched UPI Observations"
-        append(book[name], [reason] + source(i), [""] + LABELS)
-    for row in held:
-        append(book["Held Source Rows"], list(row), [""]*4)
     summary = book["Reconciliation Summary"]
     summary.append(["SBI transactions", len(result.bank)])
-    summary.append(["UPI observations", len(result.observations)])
-    summary.append(["Held source rows", len(held)])
+    summary.append(["Enriched SBI transactions", len(linked)])
     for status in ("Exact", "Confirmed", "Probable", "Ambiguous", "Unmatched"):
         summary.append([status, result.counts[status]])
     rows = list(result.bank.values())

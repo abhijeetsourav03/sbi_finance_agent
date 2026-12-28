@@ -8,7 +8,7 @@ from .enrichment import master, reconcile, rupees, money
 from .formats import read_tables
 from .inbox import candidates
 from .providers import recognize
-from .report import workbook
+from .report import LEDGER_FIELDS, workbook
 from .storage import PROVIDERS, identity
 
 
@@ -25,12 +25,11 @@ def sources(archive, history):
 
 
 def collect(archive, selected):
-    records, held, seen = [], [], set()
+    records, seen = [], set()
     for label, origin in selected.items():
         if isinstance(origin, str):
             digest = origin
             rows = archive.records(origin)
-            review = {r["Row"]: r["Reason"] for r in archive.held(origin)}
         else:
             provider, relative = origin
             if relative not in candidates(archive, provider):
@@ -48,13 +47,11 @@ def collect(archive, selected):
             if errors:
                 raise ValueError(f"Check {len(errors)} invalid rows in {label}")
             rows = [o.model_dump(mode="json") for o in preview]
-            review = export.review
         if digest in seen:
             raise ValueError("Same file selected twice. Choose one copy per export.")
         seen.add(digest)
         records.extend(rows)
-        held.extend((label, digest, n, reason) for n, reason in review.items())
-    return records, held
+    return records
 
 
 def render(archive, history, show_rows):
@@ -72,8 +69,8 @@ def render(archive, history, show_rows):
     if account and (not account.isascii() or not account.isdigit() or len(account) != 4):
         st.warning("Enter exactly four digits.")
         return
-    allowed = st.checkbox("I checked the selected sources for this SBI account and excluded other accounts.")
-    selection = (archive.owner, upload.file_id if upload else None, names, allowed, account)
+    allowed = st.checkbox("I checked the selected sources for this SBI account and understand that only SBI movements enter the ledger.")
+    selection = ("sbi-only", archive.owner, upload.file_id if upload else None, names, allowed, account)
     state = st.session_state
     if state.get("selection") != selection:
         state.pop("run_data", None)
@@ -83,15 +80,15 @@ def render(archive, history, show_rows):
         try:
             data = upload.getvalue() if upload else path.read_bytes()
             bank = master(data)
-            records, held = collect(archive, {name: files[name] for name in names})
+            records = collect(archive, {name: files[name] for name in names})
             scope = sha256(data)
             scope.update(repr((account, sorted(names), sorted({o["sha256"] for o in records}))).encode())
-            state.run_data = bank, records, held, scope.hexdigest()
+            state.run_data = bank, records, scope.hexdigest()
         except (OSError, ValueError, BadZipFile) as exc:
             st.error(str(exc))
     if "run_data" not in state:
         return
-    bank, records, held, scope = state.run_data
+    bank, records, scope = state.run_data
     if bank.corrected_cells:
         st.info(f"Resolved Excel precision artifacts in {len(bank.corrected_cells):,} SBI cells. "
                 "See the Validation Report for row numbers and fields.")
@@ -99,11 +96,10 @@ def render(archive, history, show_rows):
     result = reconcile(bank, records, decisions, account)
     for col, label in zip(st.columns(6), ["SBI rows", "Exact", "Confirmed", "Probable", "Ambiguous", "Unmatched"]):
         col.metric(label, len(bank) if label == "SBI rows" else result.counts[label])
-    st.caption(f"{len(records):,} UPI observations. {len(held):,} additional source rows held. "
-               "Only exact and confirmed links enrich the workbook. Blank status means unknown.")
-    if held:
-        with st.expander("Held rows"):
-            st.dataframe([dict(Source=s, Row=n, Reason=r) for s, _, n, r in held], hide_index=True)
+    st.caption(f"{len(result.links):,} of {len(bank):,} SBI transactions enriched. "
+               "Only exact and confirmed links add UPI details. Extra UPI records are ignored. "
+               "Unmatched SBI rows remain in the ledger.")
+
     def description(k):
         row = bank[k]
         return f'{result.status(k)} / {row["date"]} / {rupees(money(row["debit"]) or money(row["credit"]))} / {row["details"]} / {k}'
@@ -129,14 +125,15 @@ def render(archive, history, show_rows):
         show_rows([dict(SBI_ID=k, Date=r["date"], Details=r["details"], Match=result.status(k),
                         Debit=rupees(money(r["debit"])), Credit=rupees(money(r["credit"])),
                         Balance=rupees(money(r["balance"])),
-                        **(result.observations[result.links[k][0]] if k in result.links else {}))
+                        **({field: result.observations[result.links[k][0]][field] for field in LEDGER_FIELDS}
+                           if k in result.links else {}))
                    for k, r in bank.items()], "ledger")
     st.info("Confirmations are saved locally for this owner, workbook, account filter and source selection.")
     save = archive.owner == identity("local") and st.checkbox(
         "Also save a separate copy in data/processed (never overwrite)")
     if st.button("Validate and build workbook"):
         try:
-            data = workbook(result, held)
+            data = workbook(result)
             st.download_button("Download enriched workbook", data, "sbi_enriched_transactions.xlsx", on_click="ignore")
         except ValueError as exc:
             st.error(str(exc))
