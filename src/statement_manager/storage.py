@@ -9,6 +9,7 @@ import sqlite3
 
 from .formats import READERS, read_tables
 from .normalize import normalize
+from .schema import fingerprint, names_for
 
 ROOT = Path(__file__).resolve().parents[2] / "data" / "statement_manager"
 PROVIDERS = {
@@ -42,6 +43,12 @@ class Archive:
                     filename TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP,
                     state TEXT DEFAULT 'Awaiting mapping', schema_info TEXT, config TEXT,
                     errors TEXT, n INTEGER DEFAULT 0, first_day TEXT, last_day TEXT);
+                CREATE TABLE IF NOT EXISTS layouts(
+                    provider TEXT NOT NULL, profile TEXT NOT NULL, suffix TEXT NOT NULL,
+                    signature TEXT NOT NULL, version INTEGER NOT NULL, config TEXT NOT NULL,
+                    approved_from TEXT NOT NULL REFERENCES imports(digest),
+                    approved_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY(provider,profile,suffix,signature,version));
                 CREATE TABLE IF NOT EXISTS source_rows(
                     digest TEXT REFERENCES imports, row_number INTEGER, cells TEXT NOT NULL,
                     PRIMARY KEY(digest,row_number));
@@ -134,7 +141,36 @@ class Archive:
         return normalize(tables[sheet], config["header"], config["mapping"],
                          config["unit"], config["order"], dict(source, sha256=digest, sheet=sheet))
 
-    def save(self, digest: str, config: dict) -> int:
+    @staticmethod
+    def _scope(item: dict) -> tuple[str, str, str]:
+        return item["provider"], item["profile"], Path(item["filename"]).suffix.lower()
+
+    def layouts(self, item: dict) -> dict:
+        """Return the newest explicit approval for each layout in this payment profile."""
+        with self.connect() as db:
+            rows = db.execute("""SELECT signature,version,config FROM layouts
+                WHERE provider=? AND profile=? AND suffix=? ORDER BY version""", self._scope(item))
+            return {r["signature"]: dict(json.loads(r["config"]), version=r["version"]) for r in rows}
+
+    def _remember(self, db, item: dict, headers: list[str], config: dict) -> None:
+        signature = fingerprint(headers)
+        if signature is None:
+            raise ValueError("A reusable layout needs distinct, nonempty headers.")
+        names = names_for(headers)
+        template = json.dumps({
+            "mapping": {k: names[i] for k, i in config["mapping"].items()},
+            "unit": config["unit"], "order": config["order"],
+        }, sort_keys=True)
+        scope = (*self._scope(item), signature)
+        previous = db.execute("""SELECT version,config FROM layouts WHERE provider=?
+            AND profile=? AND suffix=? AND signature=? ORDER BY version DESC LIMIT 1""", scope).fetchone()
+        if previous and previous["config"] == template:
+            return
+        version = previous["version"] + 1 if previous else 1
+        db.execute("""INSERT INTO layouts(provider,profile,suffix,signature,version,config,approved_from)
+                      VALUES(?,?,?,?,?,?,?)""", (*scope, version, template, item["digest"]))
+
+    def save(self, digest: str, config: dict, *, remember: bool = False) -> int:
         tables = self.inspect(digest)
         rows = tables[config["sheet"]]
         records, errors = self.preview(digest, tables, config)
@@ -148,6 +184,9 @@ class Archive:
                 db.execute("UPDATE imports SET state='Validation failed',errors=? WHERE digest=?",
                            (json.dumps(errors), digest))
                 return 0
+            if remember:
+                item = db.execute("SELECT * FROM imports WHERE digest=?", (digest,)).fetchone()
+                self._remember(db, dict(item), rows[config["header"]], config)
             db.executemany("INSERT INTO source_rows VALUES(?,?,?)",
                            ((digest, n, json.dumps(row)) for n, row in enumerate(rows, 1)))
             db.executemany("INSERT INTO observations VALUES(?,?,?,?,?,?,?)",

@@ -9,3 +9,8 @@
 Observation JSON includes file, provider, profile, SHA-256, sheet and 1-based logical row number. Date is ISO, time optional including offset if supplied. Source status, source record ID, narration, bank reference, UPI transaction ID and reference, counterparty, merchant, VPA, payment method, MCC and notes are optional strings. Preserve IDs with leading zeros by storing them as text in the export. A canonical transaction ID remains null pending reconciliation.
 
 An import count measures observations, including any pending and failed rows. Dates are observed bounds only. Gaps are reported between nonadjacent spans for the same provider and profile. Overlaps do not prove duplicate payments. There is no inference of income, expense, success or statement completeness.
+
+
+## layouts
+
+One approved version per owner database, provider, profile, file extension and header-set signature. The config stores field-to-header names, source units and date order. Version, approval time and approving import digest provide history. Latest version wins within this scope. No example transaction values enter the layout template.

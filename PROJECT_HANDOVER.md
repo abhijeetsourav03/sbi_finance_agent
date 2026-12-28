@@ -20,3 +20,10 @@ Request locally available redacted exports for each real provider before buildin
 Moved the manifest-listed Gmail files from data/raw_statements into data/statement_manager/banks/sbi/gmail. Verified file identities, sizes, modification times, unchanged attachment metadata and a zero-change repeat run. The local data tree is shared between Git branches. Older branches may still expect the original location.
 
 The combined synthetic suite passed 39 tests. No live Gmail call, financial parsing, automatic SQLite import or processed workbook changes were performed during relocation.
+
+
+## Local schema learning
+
+Approved layouts now persist in each owner's SQLite archive. Choose Remember before a valid import. Reordered columns are remapped by label and every file still requires confirmation. New layouts receive local suggestions with optional, manual Ollama assistance. No existing imports were used for automatic training.
+
+51 synthetic tests passed across tests/test_schema.py, tests/test_statement_manager.py and tests/test_gmail_storage.py. A temporary local Streamlit server matched a reordered statement with a shifted header. Two live qwen2.5-coder:3b checks used only synthetic labels. One returned three suggestions, another returned none. No real statement layouts have been verified. Changes to value conventions with unchanged headers still require human review.

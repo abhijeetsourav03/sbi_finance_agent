@@ -26,3 +26,8 @@ Implemented and tested generic statement intake on the Phase 2.1 branch. All 34 
 ## Gmail storage follow-up
 
 Move existing Gmail downloads into data/statement_manager/banks/sbi/gmail, preserve the manifest and leave manual files untouched. Completed with collision, rollback, repeat-run and mocked fetch tests. The previously identified SBI extraction issues remain open.
+
+
+## Schema recognition follow-up
+
+Verify opt-in persistence across restarts, reordering, scope isolation, changed headers, invalid rows and malformed model output. The manual import path must work without a model. Real provider adapter validation remains pending.

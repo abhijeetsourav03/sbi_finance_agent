@@ -14,3 +14,10 @@ The next stage must link observations to authoritative bank movements with revie
 ## Gmail archive
 
 Gmail downloads use a dedicated gmail subdirectory under data/statement_manager/banks/sbi and the existing data/manifest.json. This is separate from the hashed manual upload folders and owner databases. The fetcher and legacy Excel consumers use the same path resolver. Only the manual upload workflow creates Statement Manager observations.
+
+
+## Schema recognition
+
+`schema.py` checks the first 30 logical rows for approved or recognizable headers. Layout identity is the SHA-256 of sorted, case-folded, whitespace-normalized labels. Matching uses names, never the previous column offsets. New, removed or renamed labels fall back to local alias suggestions. Database writes for new versions share the successful import transaction.
+
+For unfamiliar layouts only, a user action can send up to 16 selected, filtered heading strings with zero-based column indexes and allowed field names to the fixed Ollama loopback endpoint. No sample rows, profile, filenames or credentials are included. Verify that selected strings are actual headings before sharing. Validate response fields and indexes. Model output is displayed as advice only and never executed. Unsupported values still fail normal row validation.

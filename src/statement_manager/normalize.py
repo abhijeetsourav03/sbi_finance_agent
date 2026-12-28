@@ -39,26 +39,36 @@ class Observation(BaseModel):
 
 
 ALIASES = {
-    "date": ("date", "transaction_date", "event_time", "datetime"),
+    "date": ("date", "transaction_date", "event_time", "datetime",
+             "txn_date", "paid_on", "date_time", "transaction_date_time"),
     "time": ("time", "transaction_time"),
-    "amount": ("amount", "amount_inr", "amount_paise"),
-    "direction": ("direction", "payment_direction"),
-    "debit": ("debit", "withdrawal"), "credit": ("credit", "deposit"),
+    "amount": ("amount", "amount_inr", "amount_paise", "transaction_amount",
+               "transaction_value", "txn_amount", "amount_rs"),
+    "direction": ("direction", "payment_direction", "dr_cr", "cr_dr", "debit_credit", "credit_debit"),
+    "debit": ("debit", "withdrawal", "debit_amount", "withdrawal_amount", "debit_inr"),
+    "credit": ("credit", "deposit", "credit_amount", "deposit_amount", "credit_inr"),
     "source_record_id": ("transaction_id", "source_record_id", "record_id"),
     "status": ("status", "transaction_status"),
     "narration": ("narration", "details", "description"),
-    "bank_reference": ("bank_reference", "reference"),
+    "bank_reference": ("bank_reference", "reference", "utr", "utr_number", "bank_ref_no"),
     "upi_transaction_id": ("upi_transaction_id",),
     "upi_reference": ("upi_reference", "upi_reference_number"),
-    "counterparty": ("counterparty", "counterparty_name"),
+    "counterparty": ("counterparty", "counterparty_name", "paid_to", "beneficiary", "receiver"),
     "merchant": ("merchant", "merchant_name"), "vpa": ("vpa", "upi_vpa"),
-    "payment_method": ("payment_method",), "mcc": ("mcc", "merchant_category_code"),
-    "notes": ("notes",),
+    "payment_method": ("payment_method", "paid_via", "payment_mode"),
+    "mcc": ("mcc", "merchant_category_code"),
+    "notes": ("notes", "transaction_remarks", "remarks"),
 }
 
 
+def label(value: str) -> str:
+    """Normalize header spelling, retaining currency and unit information."""
+    text = value.casefold().replace("\u20b9", " inr ").replace("&", " ")
+    return re.sub(r"[\s_./()\-]+", "_", text).strip("_")
+
+
 def suggest(headers: list[str]) -> dict[str, int]:
-    names = [s.strip().casefold().replace(" ", "_") for s in headers]
+    names = [label(s) for s in headers]
     result = {}
     for field, aliases in ALIASES.items():
         hits = [i for i, name in enumerate(names) if name in aliases]
@@ -136,7 +146,10 @@ def normalize(table: Table, header: int, mapping: dict[str, int], unit: str,
                 direction, amount = positives[0]
             else:
                 direction = values.pop("direction").casefold()
-                direction = {"dr": "debit", "cr": "credit"}.get(direction, direction)
+                direction = {
+                    "dr": "debit", "cr": "credit", "paid": "debit",
+                    "sent": "debit", "received": "credit",
+                }.get(direction, direction)
                 amount = paise(values.pop("amount"), unit)
             if direction not in ("credit", "debit") or not 0 < amount < 2**63:
                 raise ValueError("Check positive amount and direction (credit/debit or CR/DR).")

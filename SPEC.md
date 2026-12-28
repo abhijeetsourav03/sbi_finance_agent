@@ -5,3 +5,8 @@ The Statement Manager stores source observations before reconciliation. The avai
 The user chooses a local profile alias, uploads one or more files, checks suggested or manual mappings and confirms each file. Preserve filenames, original bytes and source records. Reject duplicates by SHA-256 within the owner's workspace. Block partial imports and show row errors. Preserve unknown fields as null. Keep currencies limited to INR and integer paise.
 
 The existing Gmail pipeline and original SBI workbooks remain separate. No live model, reconciliation, categorization or publication runs at intake. See [TASKS.md](TASKS.md) for later acceptance criteria.
+
+
+## Adaptive schema recognition
+
+Default to zero model calls. Reuse only explicitly approved layouts. Revalidate every row and require confirmation for every file. Optional local help can suggest mappings for user-selected unfamiliar labels. No provider-specific claims follow from a template match.

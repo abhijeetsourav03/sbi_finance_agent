@@ -16,6 +16,14 @@ For a fresh environment, install requirements-manager.txt first. The app uses St
 4. Check the normalized records. **Import records** saves the entire selected table after validation. Invalid rows block the whole import. You can save the validation report or adjust mappings. Read failures stay in history.
 5. Inspect date spans and overlaps in **Coverage and overlaps**. No financial totals are calculated at this stage.
 
+### Reuse an approved layout
+
+The manager checks up to 30 opening rows for a likely header, then matches familiar labels locally. Check the suggested row and mappings. In a valid preview, select **Remember these mappings, units and date order** before importing. The choice is optional, and previous imports are not silently promoted into templates.
+
+For the same owner, provider, profile and file type, a future file with the same headings can reuse this layout even if columns move. New or removed labels require another review. Correct a saved layout by adjusting the mapping on a new file and opting in again. Files with blank or repeated labels remain manual. Always confirm the preview, especially if the provider changed the meaning of a field without renaming it.
+
+**Optional local AI help** appears for eligible unfamiliar labels. Check the header row, select only non-sensitive column names and click **Ask local Ollama once**. This uses a locally installed `qwen2.5-coder:3b` on loopback. Review the suggestion and set the fields yourself. There is no automatic AI request, cloud fallback or requirement to install Ollama.
+
 ### Try the synthetic example
 
 Set a separate workspace before launching the command above with `$env:STATEMENT_OWNER = "demo"`. Download the synthetic CSV from the sidebar and upload it as a test. Expect two records from 1 to 10 April 2025, a debit of 1009 paise and a pending credit of 300 paise. Upload the same file again and verify the count stays at two. Stop the server with Ctrl+C and remove the temporary setting with `Remove-Item Env:STATEMENT_OWNER` before starting your own workspace. The default owner is `local`.
@@ -24,7 +32,7 @@ Set a separate workspace before launching the command above with `$env:STATEMENT
 
 UTF-8 CSV, XLSX and simple text PDFs with a consistent single table per page. Scanned, password-protected or complex documents need a different export. The generic reader requires a date plus either direction and positive amount or separate debit and credit columns. Date order supports ISO, DMY and MDY with optional 24-hour time. Amounts must be INR with up to two decimals or integer paise. Maximum upload is 20 MB per file, 50,000 rows, 150 columns and one million cells per table. No real UPI layout has been certified.
 
-Run the synthetic suite with `.\.venv\Scripts\python.exe -m pytest tests/test_statement_manager.py -q`. See [the audit and plan](TASKS.md) and [handover](PROJECT_HANDOVER.md).
+Run the synthetic suite with `.\.venv\Scripts\python.exe -m pytest tests/test_statement_manager.py tests/test_schema.py -q`. See [the audit and plan](TASKS.md) and [handover](PROJECT_HANDOVER.md).
 
 ## Legacy Gmail and SBI pipeline
 

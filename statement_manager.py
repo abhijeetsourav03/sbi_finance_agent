@@ -6,7 +6,8 @@ import sqlite3
 
 import streamlit as st
 
-from src.statement_manager.normalize import ALIASES, suggest
+from src.statement_manager.normalize import ALIASES
+from src.statement_manager.schema import defaults_for, detect_header, fingerprint, propose, unresolved
 from src.statement_manager.storage import Archive, PROVIDERS, ROOT, coverage
 
 
@@ -53,8 +54,36 @@ def upload(archive: Archive, provider: str, profile: str) -> None:
         st.session_state.pop("history_search", None)
 
 
-def map_columns(headers: list[str], key: str) -> tuple[dict, str, str]:
-    defaults = suggest(headers)
+def local_help(headers: list[str], key: str, mapping: dict) -> None:
+    options = unresolved(headers, mapping)
+    if not options:
+        return
+    with st.expander("Optional local AI help for unfamiliar labels"):
+        st.caption("Select only column headings you recognize as safe. Check that the header row is correct. "
+                   "Ollama receives the selected labels and positions plus the allowed field names. "
+                   "No sample rows are included. Suggestions do not change your mappings.")
+        selected = st.multiselect("Labels to share with local Ollama", list(options),
+                                  format_func=lambda i: options[i], max_selections=16, key=key + "labels")
+        cache = key + "advice"
+        if st.button("Ask local Ollama once", disabled=not selected, key=key + "ask"):
+            st.session_state.pop(cache, None)
+            try:
+                with st.spinner("Checking selected labels locally..."):
+                    st.session_state[cache] = (selected, propose(headers, mapping, selected))
+            except ValueError as exc:
+                st.warning(str(exc))
+        if cache in st.session_state and selected == st.session_state[cache][0]:
+            advice = st.session_state[cache][1]
+            if advice:
+                st.caption("Review these suggestions and set the matching fields below.")
+                st.table([{"Source column": headers[i], "Suggested field": field.replace("_", " ")}
+                          for field, i in advice.items()], alt="Local suggestions for unmapped labels")
+            else:
+                st.info("No confident suggestion. Use the mapping controls below.")
+
+
+def map_columns(headers: list[str], key: str, layout: dict) -> tuple[dict, str, str]:
+    defaults = layout["mapping"]
     mode = st.segmented_control("Amount layout", ["Amount and direction", "Debit and credit"],
                                 default="Debit and credit" if {"debit", "credit"} & defaults.keys()
                                 else "Amount and direction", required=True, key=key + "layout")
@@ -75,9 +104,11 @@ def map_columns(headers: list[str], key: str) -> tuple[dict, str, str]:
     left, right = st.columns(2)
     money_headers = [headers[mapping[k]].casefold() for k in ("amount", "debit", "credit") if k in mapping]
     unit_default = "paise" if any("paise" in h for h in money_headers) else "INR"
+    if all(mapping.get(k) == defaults.get(k) for k in ("amount", "debit", "credit")):
+        unit_default = layout.get("unit", unit_default)
     unit = left.segmented_control("Source unit", ["INR", "paise"], default=unit_default,
                                   key=key + "unit" + unit_default, required=True)
-    order = right.segmented_control("Non-ISO date order", ["DMY", "MDY"], default="DMY",
+    order = right.segmented_control("Non-ISO date order", ["DMY", "MDY"], default=layout.get("order", "DMY"),
                                     required=True, key=key + "order")
     with st.expander("Optional fields · check references, time and counterparty"):
         cols = st.columns(3)
@@ -122,7 +153,9 @@ def review(archive: Archive, item: dict) -> None:
     st.dataframe([{str(i + 1): v for i, v in enumerate(row)} for row in table[:8]],
                  hide_index=True, alt="Original rows for identifying headers and data columns")
     prefix = digest + ":" + sheet + ":"
-    header = st.number_input("Header row", 1, len(table), key=prefix + "header") - 1
+    known = archive.layouts(item)
+    guess = detect_header(table, known)
+    header = st.number_input("Header row", 1, len(table), value=guess + 1, key=prefix + "header") - 1
     if header:
         st.warning(f"The first {header} rows will be preserved as source data only. Check for transactions above the header.")
     headers = table[header]
@@ -130,7 +163,16 @@ def review(archive: Archive, item: dict) -> None:
         st.warning("Select a row containing column names.")
         return
     st.text("Detected columns · " + " | ".join(headers))
-    mapping, unit, order = map_columns(headers, prefix + str(header))
+    key = prefix + str(header) + ":"
+    layout = defaults_for(headers, known)
+    if "version" in layout:
+        st.success(f"Approved layout v{layout['version']} matched by column name. Confirm this file before import.")
+    else:
+        if known:
+            st.warning("Layout changed. Review the new columns and mappings before import.")
+        st.caption("Suggested from local header rules. Check all fields, including optional columns.")
+        local_help(headers, key, layout["mapping"])
+    mapping, unit, order = map_columns(headers, key, layout)
     config = dict(sheet=sheet, header=header, mapping=mapping, unit=unit, order=order)
     records, errors = archive.preview(digest, tables, config)
     if records:
@@ -147,8 +189,16 @@ def review(archive: Archive, item: dict) -> None:
             st.rerun()
         return
     st.caption("Confirm the sheet, amount unit and date order. Each file is imported once.")
+    remember = False
+    if not fingerprint(headers):
+        st.caption("This layout has blank or repeated labels. It can only be mapped for this file.")
+    elif "version" not in layout or any(config[k] != layout[k] for k in ("mapping", "unit", "order")):
+        remember = st.checkbox("Remember these mappings, units and date order for future matching statements",
+                               key=key + "remember-" + json.dumps(config, sort_keys=True),
+                               help="Applies to this provider, payment profile and file format. "
+                                    "Saved only after successful import. Reordered columns are supported.")
     if st.button(f"Import {len(records)} records", type="primary", key="save-" + digest):
-        archive.save(digest, config)
+        archive.save(digest, config, remember=remember)
         st.session_state.pop("tables", None)
         st.session_state.pop("active_digest", None)
         st.rerun()
