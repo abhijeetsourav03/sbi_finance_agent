@@ -106,12 +106,19 @@ def test_workspace(tmp_path, monkeypatch):
     app.selectbox[1].select_index(0).run()
     app.button[1].click().run()
     assert app.metric[2].value == "1"
+    assert any("Virtual payment address" in p.value for p in app.markdown)
+    next(m for m in app.multiselect if m.label == "Direction").select("Debit").run()
+    next(t for t in app.text_input if t.label.startswith("Minimum amount")).input("11").run()
+    assert not app.exception and any("No SBI rows match" in i.value for i in app.info)
     app.checkbox[-1].check().run()
     app.button[-1].click().run()
     saved = path.with_name("sbi_enriched_transactions.xlsx")
     assert load_workbook(saved)["Confirmed Matches"].max_row == 2
     app.button[-1].click().run()
     assert app.warning
+    next(b for b in app.button if b.label == "Clear filters").click().run()
+    assert not app.exception and not next(m for m in app.multiselect if m.label == "Direction").value
+    assert any("1 of 1 SBI rows" in c.value for c in app.caption)
     assert not app.exception and not app.error and path.read_bytes() == original
 
 
@@ -202,3 +209,21 @@ def test_extra_upi_data_cannot_change_sbi_report():
     assert atm[headers.index("Match")] == "Unmatched"
     assert "Held Source Rows" not in report
     assert dict(report["Reconciliation Summary"])["Debit"] == "20.18"
+
+
+def test_ledger_filters_and_help():
+    from src.statement_manager.ledger_ui import COLUMNS, ledger_rows, filtered
+    bank = master(sample(2))
+    bank["1"].update(date="2025-01-02", debit="", credit="2.09")
+    result = reconcile(bank, [observation(provider="PhonePe", merchant="Test shop")])
+    rows = ledger_rows(result)
+    a, b = rows
+    assert set(a) == set(b) == set(COLUMNS) and all(h for _, h in COLUMNS.values())
+    assert filtered(rows, {"provider": {""}}) == [b]
+    assert filtered(rows, {"match": {"Unmatched", "Exact"}, "direction": {"Debit"}}) == [a]
+    assert filtered(rows, {}, low=209, high=209) == [b]
+    assert filtered(rows, {}, dates=("2025-01-02", "2025-01-02")) == [b]
+    assert filtered(rows, {}, query="SHOP") == [a]
+    assert filtered(rows, {}, sort="balance") == [b, a]
+    assert filtered(rows, {}, sort="credit", descending=True) == [b, a]
+    assert rows == [a, b] and len(result.bank) == 2

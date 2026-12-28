@@ -12,6 +12,12 @@ Review possible matches before confirming them. Account suffix filtering only he
 
 If the app reports an invalid amount, check the indicated row and debit, credit or balance column in Master Transactions against the statement. Numeric Excel cells can contain extra digits from the original workbook writer. The reader accepts these only when serializing the exact two-decimal amount with the legacy writer reproduces the stored token. The Validation Report lists each such cell. Text amounts do not receive this exception. The original file stays unchanged.
 
+### Inspect the SBI ledger
+
+After **Compare transactions**, expand **Inspect SBI ledger and linked evidence**. Hover over a header or open **Column guide** for definitions. Use **Filter columns** to add any column. Choose one or more values per dropdown, including **(Blanks)** for missing entries. Multiple values within one column are alternatives. Rows must satisfy every active column filter.
+
+For example, choose **Debit** under Direction and **PhonePe** under UPI app, then enter a minimum amount in rupees. The date and amount limits are inclusive. Search and sorting apply across all pages. Debit and credit totals reflect the filtered view. Each balance remains the original SBI balance. **Clear filters** restores the full view. The workbook always includes all SBI rows.
+
 ### Startup and import
 
 From the repository root, start the manager with the existing local Python environment.

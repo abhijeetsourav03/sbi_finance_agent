@@ -8,7 +8,8 @@ from .enrichment import master, reconcile, rupees, money
 from .formats import read_tables
 from .inbox import candidates
 from .providers import recognize
-from .report import LEDGER_FIELDS, workbook
+from .ledger_ui import render_ledger
+from .report import workbook
 from .storage import PROVIDERS, identity
 
 
@@ -122,12 +123,7 @@ def render(archive, history, show_rows):
         archive.decide(scope, decisions, next(reversed(decisions)), None)
         st.rerun()
     with st.expander("Inspect SBI ledger and linked evidence"):
-        show_rows([dict(SBI_ID=k, Date=r["date"], Details=r["details"], Match=result.status(k),
-                        Debit=rupees(money(r["debit"])), Credit=rupees(money(r["credit"])),
-                        Balance=rupees(money(r["balance"])),
-                        **({field: result.observations[result.links[k][0]][field] for field in LEDGER_FIELDS}
-                           if k in result.links else {}))
-                   for k, r in bank.items()], "ledger")
+        render_ledger(result, scope)
     st.info("Confirmations are saved locally for this owner, workbook, account filter and source selection.")
     save = archive.owner == identity("local") and st.checkbox(
         "Also save a separate copy in data/processed (never overwrite)")
