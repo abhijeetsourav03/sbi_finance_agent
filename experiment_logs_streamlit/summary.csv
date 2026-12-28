@@ -1,3 +1,0 @@
-id,timestamp,status,correct,model,model_calls,tokens,seconds,reused,branch,commit,dirty,mode
-EXP-e7636830f8cd4d89,2026-12-27T15:32:37.328919+00:00,error,,qwen2.5-coder:3b,1,209,3.482,False,feature/phase-4-adaptive-financial-agent,87bc41194eab28c58fac95628592cd77cac27c2a,True,synthetic
-EXP-be28e429373a4553,2026-12-27T15:32:49.264561+00:00,executed,,qwen2.5-coder:3b,1,241,2.973,False,feature/phase-4-adaptive-financial-agent,87bc41194eab28c58fac95628592cd77cac27c2a,True,synthetic

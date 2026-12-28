@@ -129,3 +129,15 @@ Keep failed experiments. Mark unknown values as not measured. Do not include ban
 **Limitations:** Actual terminal interaction, Console rendering, input synchronization and financial agent integration remain unverified. Unit test duration does not represent end-to-end agent latency.
 
 **Next action:** Validate original Console and UserInputManager functionality.
+
+## DEV-006 - M1 synthetic baseline, 28 December 2026
+
+Phase 4 at `e035af7` plus the untracked analyst files. Windows, Python 3.13.12, pytest 9.2.0, pytest-asyncio 1.5.0.
+
+```powershell
+$env:PYTHONPATH="$PWD\src"
+.\.venv_phase4\Scripts\python.exe -m pytest -p no:cacheprovider -q src/financial_agent/test_agent.py src/financial_agent/test_service.py src/financial_agent/test_tracker.py src/financial_agent/ui/test_financial_agent_adapter.py
+.\.venv_phase4\Scripts\python.exe -m pytest -p no:cacheprovider -q tests/test_analysis_pipeline.py
+```
+
+The first run hit Windows sandbox access errors in temporary fixture directories. The same commands with normal temporary storage passed 20 agent tests in 5.01s and 18 analyst tests (six subtests) in 2.42s. pytest-asyncio warned that its default fixture loop scope is unset. The local and vendored Console SHA-256 hashes matched the handover. No live model, ingestion, UI, private workbook or timeout reproduction was run.

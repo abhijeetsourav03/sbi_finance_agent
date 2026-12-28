@@ -1,0 +1,20 @@
+---
+description: Local-first SBI Financial Agent project conventions, safety boundaries and audit workflow
+alwaysApply: true
+---
+
+# SBI Financial Agent project rules
+
+Read PROJECT_HANDOVER.md, SPEC.md, TASKS.md, ARCHITECTURE.md and DATA_DICTIONARY.md before major changes. Treat those docs as handover hypotheses until the actual checkout is audited; use current source/test evidence over stale assumptions. Follow user-approved task scope and update the task/experiment record only for work actually verified.
+
+- Start by inspecting the current branch and uncommitted work. Never reset/discard/stash/switch branch, stage everything, commit/push, rewrite existing modules or alter dependencies without explicit approval. No broad refactor when the requested change is narrow.
+- Check TASKS.md and obtain approval between milestones. No new question-specific UI or agent fixes until the user approves the next task.
+- Use local-only data paths and endpoints. Do not read or expose personal statements, raw transaction data, actual account balances, credentials, Gmail tokens, VPA/account/reference values, live memory/SQLite or raw experiment logs to a cloud coding agent. Inspect schemas, source and synthetic test fixtures instead. Do not use terminal commands to bypass file exclusions. Ask user to perform sensitive verification locally and report sanitized results.
+- Keep raw data and master ledgers immutable. No ingestion/reclassification or writes to live datasets without separate permission. Do not transmit bank data to cloud LLMs, logs or external APIs.
+- Python/Pandas/Decimal or parameterized read-only SQL computes numbers. No eval/exec, arbitrary model-generated SQL or unrestricted execution. Validate plans, source identity, period, unit, grain and aggregation. Credit is not necessarily income; debit is not necessarily expense. No double-counting overlapping sheets, summing balances/percentages or inventing missing values. Missing/conflicting data needs disclosure or review.
+- Rule-first classification; local LLM only for contextual tagging/planning/narrative. Unknown remains unknown. Approval is explicit and rule changes audited. No investment/loan facts without supporting data.
+- Preserve vendor AutoGen and `src/financial_agent/ui/_console.py` byte-for-byte. The existing `interactive_session.py` synchronization timeout was intentionally preserved for reproduction; never fix or monkey-patch it without user authorization.
+- Keep original terminal/Streamlit service distinct from read-only multi-sheet analytics. Reuse existing modules as appropriate. Prefer capability-based analytical tools to accumulating literal question templates.
+- Use `.venv_phase4` for phase 4 tests once verified; use synthetic fixtures and temporary storage. Record exact commands/results, environment and limitations. Offline test passes do not prove live data/model accuracy.
+- Ask for permission before installing packages or external code, switching orchestration frameworks, network/cloud use, live model calls or financial-data execution. Evaluate licenses and dependency compatibility first.
+- Preserve previous creative decisions: local Ollama by default; two-agent responsibility split; generated sheets and schema sidecars; explicit user control of selected sources; no unsupported recommendations or autonomous account actions.
