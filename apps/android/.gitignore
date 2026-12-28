@@ -1,0 +1,9 @@
+.gradle/
+build/
+**/build/
+local.properties
+*.jks
+*.p12
+test-output/
+*.sqlite
+*.db
