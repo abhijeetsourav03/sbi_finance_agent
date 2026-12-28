@@ -10,6 +10,8 @@ Review possible matches before confirming them. Account suffix filtering only he
 
 **Validate and build workbook** creates a downloadable reconciliation report. The default local workspace can also save data/processed/sbi_enriched_transactions.xlsx once without overwriting any existing file. Check the Validation Report for discontinuities in the original running balance. This is a provisional ledger. Review unresolved observations separately before categorization.
 
+If the app reports an invalid amount, check the indicated row and debit, credit or balance column in Master Transactions against the statement. Numeric Excel cells can contain extra digits from the original workbook writer. The reader accepts these only when serializing the exact two-decimal amount with the legacy writer reproduces the stored token. The Validation Report lists each such cell. Text amounts do not receive this exception. The original file stays unchanged.
+
 ### Startup and import
 
 From the repository root, start the manager with the existing local Python environment.

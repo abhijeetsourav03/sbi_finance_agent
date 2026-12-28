@@ -1,5 +1,8 @@
 """No real statements are needed."""
 from io import BytesIO
+from decimal import Decimal
+
+from src.statement_manager.formats import excel_tables
 
 from openpyxl import Workbook, load_workbook
 import pytest
@@ -143,3 +146,33 @@ def test_same_day_amount_tie_broken_by_ref():
     result = reconcile(bank, [observation(), observation("b", upi_reference="123456789012")])
     assert result.links["0"][0] == "a" and result.links["1"][0] == "b"
     assert result.counts == {"Exact": 2}
+
+
+def test_excel_precision_artifact_round_trip():
+    data = sample(amount=Decimal("64.01"))
+    assert excel_tables(data)["Master Transactions"][1][4] == "64.01000000000001"
+    bank = master(data)
+    assert bank.corrected_cells == [(2, "debit")]
+    result = reconcile(bank, [observation(amount_paise=6401)])
+    assert result.status("0") == "Exact"
+    report = excel_tables(workbook(result))
+    assert report["Enriched Transactions"][1][4] == "64.01"
+    assert ["Master Transactions row 2", "debit"] in report["Validation Report"]
+    assert ["Debit", "64.01"] in report["Reconciliation Summary"]
+
+
+@pytest.mark.parametrize("amount", ["64.01000000000001", Decimal("64.011"), Decimal("64.01000000000002"),
+                                    "1,2,3.45", "1_0", "NaN", "   "])
+def test_bad_amount_identifies_cell(amount):
+    with pytest.raises(ValueError, match="Master Transactions row 2, debit"):
+        master(sample(amount=amount))
+
+
+def test_inr_text_and_balance_artifact():
+    book = load_workbook(BytesIO(sample(amount="\u20b91,23,456.78")))
+    book.active["G2"] = Decimal("-64.01")
+    buf = BytesIO()
+    book.save(buf)
+    bank = master(buf.getvalue())
+    assert bank.corrected_cells == [(2, "balance")]
+    assert bank["0"]["balance"] == "-64.01" and bank["0"]["debit"] == "123456.78"

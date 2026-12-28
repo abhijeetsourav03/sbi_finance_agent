@@ -42,7 +42,7 @@ def csv_tables(data: bytes) -> dict[str, Table]:
     return {"CSV": bounded(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, strict=True))}
 
 
-def excel_rows(sheet, archive: ZipFile):
+def excel_rows(sheet, archive: ZipFile, numeric_cells=None):
     """Keep numeric tokens exactly as stored, before Excel reader float conversion."""
     numeric = {}
     ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
@@ -59,6 +59,8 @@ def excel_rows(sheet, archive: ZipFile):
         for cell in row:
             value = cell.value
             if isinstance(value, (float, int)) and not isinstance(value, bool):
+                if numeric_cells is not None:
+                    numeric_cells.add((sheet.title, cell.row, cell.column))
                 value = numeric.get(cell.coordinate)
                 if value is None:
                     raise FormatError("Missing original numeric cell. Try a CSV export.")
@@ -70,7 +72,7 @@ def excel_rows(sheet, archive: ZipFile):
         yield result
 
 
-def excel_tables(data: bytes) -> dict[str, Table]:
+def excel_tables(data: bytes, *, numeric_cells=None) -> dict[str, Table]:
     with ZipFile(io.BytesIO(data)) as archive:
         if sum(i.file_size for i in archive.infolist()) > 50_000_000:
             raise FormatError("Expanded workbook exceeds 50 MB.")
@@ -82,7 +84,7 @@ def excel_tables(data: bytes) -> dict[str, Table]:
                 raise FormatError("Worksheet exceeds table limits.")
             sheet.reset_dimensions()
             with ZipFile(io.BytesIO(data)) as archive:
-                tables[sheet.title] = bounded(excel_rows(sheet, archive), allow_empty=True)
+                tables[sheet.title] = bounded(excel_rows(sheet, archive, numeric_cells), allow_empty=True)
         return tables
     finally:
         book.close()

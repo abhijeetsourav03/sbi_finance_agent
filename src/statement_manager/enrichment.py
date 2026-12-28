@@ -5,7 +5,10 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 import re
 
+from openpyxl.compat.strings import safe_string
+
 from .formats import excel_tables
+from .normalize import paise
 
 
 def rupees(value: int) -> str:
@@ -25,14 +28,32 @@ def display(row):
             rupees(v) if k == "amount_paise" else v for k, v in row.items()}
 
 
-def money(value):
+def money(value, *, excel_number=False):
+    if value == "":
+        return 0
+    token = value.strip()
     try:
-        amount = Decimal(value or "0")
-        if amount.is_finite() and abs(amount) < 10**13 and amount == amount.quantize(Decimal(".01")):
-            return int(amount * 100)
+        if re.fullmatch(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[Ee][+-]?[0-9]+)?", token):
+            amount = Decimal(token)
+        else:
+            sign = -1 if token.startswith("-") else 1
+            amount = Decimal(sign * paise(token.removeprefix("-"), "INR")) / 100
+        if amount.copy_abs() >= 10**13:
+            raise ValueError("Amount exceeds the supported INR range.")
+        exact = amount.quantize(Decimal(".01"))
+        # The legacy SBI writer uses openpyxl's 16-digit numeric serializer.
+        # Compare its token exactly, without a tolerance or blanket rounding.
+        if amount != exact and not (excel_number and safe_string(exact) == token):
+            raise ValueError("Fractional paise. Check the original statement.")
+        return int(exact * 100)
     except InvalidOperation:
-        pass
-    raise ValueError("Invalid SBI amount or fractional paise.")
+        raise ValueError("Invalid INR number.") from None
+
+
+class Ledger(dict):
+    def __init__(self):
+        super().__init__()
+        self.corrected_cells = []
 
 
 def day(value):
@@ -45,21 +66,35 @@ def day(value):
 
 
 def master(data):
-    table = excel_tables(data).get("Master Transactions")
+    numeric = set()
+    table = excel_tables(data, numeric_cells=numeric).get("Master Transactions")
     required = {"transaction_id", "date", "details", "reference", "debit", "credit", "balance"}
     if not table or len(table) < 2 or not required.issubset(table[0]) or len(set(table[0])) != len(table[0]):
         raise ValueError("Expected a populated Master Transactions sheet with unique SBI columns.")
-    rows = {}
+    rows = Ledger()
+    positions = {k: table[0].index(k)+1 for k in ("debit", "credit", "balance")}
     for n, values in enumerate(table[1:], 2):
         if len(values) > len(table[0]):
             raise ValueError(f"Extra cells on SBI row {n}.")
         row = dict(zip(table[0], values + [""] * (len(table[0])-len(values))))
         key = row["transaction_id"]
+        for field, col in positions.items():
+            token = row[field]
+            if not token:
+                continue
+            is_numeric = ("Master Transactions", n, col) in numeric
+            try:
+                value = money(token, excel_number=is_numeric)
+            except ValueError as exc:
+                raise ValueError(f"Master Transactions row {n}, {field}. {exc}") from None
+            exact = Decimal(value) / 100
+            if is_numeric and Decimal(token) != exact:
+                rows.corrected_cells.append((n, field))
+            row[field] = format(exact, ".2f")
         debit, credit = money(row["debit"]), money(row["credit"])
         if (not key.strip() or key in rows or not row["balance"] or min(debit, credit) < 0
                 or (debit > 0) == (credit > 0)):
             raise ValueError(f"Check SBI row {n} for missing balance, invalid movement or duplicate ID.")
-        money(row["balance"])
         day(row["date"])
         rows[key] = row
     return rows

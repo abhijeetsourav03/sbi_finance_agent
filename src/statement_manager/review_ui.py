@@ -92,6 +92,9 @@ def render(archive, history, show_rows):
     if "run_data" not in state:
         return
     bank, records, held, scope = state.run_data
+    if bank.corrected_cells:
+        st.info(f"Resolved Excel precision artifacts in {len(bank.corrected_cells):,} SBI cells. "
+                "See the Validation Report for row numbers and fields.")
     decisions = archive.decisions(scope)
     result = reconcile(bank, records, decisions, account)
     for col, label in zip(st.columns(6), ["SBI rows", "Exact", "Confirmed", "Probable", "Ambiguous", "Unmatched"]):

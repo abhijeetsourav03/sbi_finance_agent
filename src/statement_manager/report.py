@@ -20,7 +20,11 @@ def append(sheet, row, headers):
     for value, label in zip(row, headers, strict=False):
         cell = Cell(sheet, value=value)
         cells.append(cell)
-        if isinstance(cell.value, str):
+        if isinstance(value, Decimal):
+            # Supply the exact numeric XML token to bypass %.16g conversion.
+            cell.value = format(value, "f")
+            cell.data_type = "n"
+        elif isinstance(cell.value, str):
             cell.data_type = "s"
         if label in MONEY:
             cell.number_format = '"\u20b9"#,##0.00;[Red]-"\u20b9"#,##0.00'
@@ -98,6 +102,10 @@ def workbook(result, held=()):
     for name, amount in (("Opening (derived)", opening), ("Debit", debit), ("Credit", credit), ("Closing", balance)):
         append(summary, [name, Decimal(amount)/100], ["", "balance"])
     validation = book["Validation Report"]
+    corrections = getattr(result.bank, "corrected_cells", ())
+    validation.append(["Excel precision artifacts resolved", len(corrections)])
+    for number, field in corrections:
+        validation.append([f"Master Transactions row {number}", field])
     validation.append(["Source balance discontinuities", gaps])
     validation.append(["SBI rows preserved", len(rows)])
     if len(linked) != len(result.links):
