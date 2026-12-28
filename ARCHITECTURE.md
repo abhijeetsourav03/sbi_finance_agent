@@ -21,3 +21,10 @@ Gmail downloads use a dedicated gmail subdirectory under data/statement_manager/
 `schema.py` checks the first 30 logical rows for approved or recognizable headers. Layout identity is the SHA-256 of sorted, case-folded, whitespace-normalized labels. Matching uses names, never the previous column offsets. New, removed or renamed labels fall back to local alias suggestions. Database writes for new versions share the successful import transaction.
 
 For unfamiliar layouts only, a user action can send up to 16 selected, filtered heading strings with zero-based column indexes and allowed field names to the fixed Ollama loopback endpoint. No sample rows, profile, filenames or credentials are included. Verify that selected strings are actual headings before sharing. Validate response fields and indexes. Model output is displayed as advice only and never executed. Unsupported values still fail normal row validation.
+
+
+## Local UPI exports
+
+`inbox.py` enumerates only the selected UPI drop folder for the default owner. It excludes managed hash directories and symlinks. A confirmed selection goes through Archive.receive, sharing the existing upload hash and profile rules.
+
+`exports.py` extracts Google activity cells and Navi page rows. `providers.py` recognizes supported table signatures and creates a row-aligned projection for the same strict normalizer. Missing status remains null. Recognized layouts use deterministic parsing without model calls. Metadata, held events and extra worksheets are retained in the archived originals. Unexpected transaction formats block the file. The original generic mapping workflow remains available for other tabular layouts.

@@ -10,3 +10,8 @@ The existing Gmail pipeline and original SBI workbooks remain separate. No live 
 ## Adaptive schema recognition
 
 Default to zero model calls. Reuse only explicitly approved layouts. Revalidate every row and require confirmation for every file. Optional local help can suggest mappings for user-selected unfamiliar labels. No provider-specific claims follow from a template match.
+
+
+## Folder workflow
+
+For the local workspace, discover provider files including nested export folders. Require explicit profile selection and separate preview and import steps. Keep unclear payment directions, non-payment activity and supplementary exports out of directional totals. Never execute uploaded HTML or infer transaction success from missing status.

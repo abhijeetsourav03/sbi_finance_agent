@@ -6,6 +6,8 @@ import sqlite3
 
 import streamlit as st
 
+from src.statement_manager.inbox import candidates, receive_local
+from src.statement_manager.providers import recognize, supplementary
 from src.statement_manager.normalize import ALIASES
 from src.statement_manager.schema import defaults_for, detect_header, fingerprint, propose, unresolved
 from src.statement_manager.storage import Archive, PROVIDERS, ROOT, coverage
@@ -24,7 +26,8 @@ def show_rows(rows: list[dict], key: str) -> None:
 
 def upload(archive: Archive, provider: str, profile: str) -> None:
     with st.form(f"upload-{provider}:{profile}", clear_on_submit=True):
-        files = st.file_uploader("Choose statements from your computer", type=["csv", "xlsx", "pdf"],
+        types = ["csv", "xlsx", "pdf"] + (["html"] if provider == "Google Pay" else [])
+        files = st.file_uploader("Choose statements from your computer", type=types,
                                  accept_multiple_files=True, max_upload_size=20,
                                  help="UTF-8 CSV, unlocked Excel or text PDF with a table. Up to 20 MB each.")
         submitted = st.form_submit_button("Save files for review", type="primary", icon=":material/upload:")
@@ -51,6 +54,49 @@ def upload(archive: Archive, provider: str, profile: str) -> None:
             st.error("Could not read or store this file. Check path length, disk space and access.")
     if added:
         st.session_state["selected"] = added[0]
+        st.session_state.pop("history_search", None)
+
+
+def folder_inbox(archive: Archive, provider: str, profile: str) -> None:
+    paths = candidates(archive, provider)
+    if not paths:
+        return
+    st.subheader("Files in this provider folder")
+    st.caption("Choose files for the selected profile only. Originals stay in place. "
+               "Identical files are skipped even if renamed.")
+    if provider == "Google Pay":
+        st.info("Use My Activity HTML for Google Pay payments. Product, reward and other CSV exports "
+                "are separate supporting information. JSON and account metadata are excluded.")
+    groups = sorted({p.parts[0] if len(p.parts) > 1 else "." for p in paths})
+    group = st.selectbox("Source subfolder", groups, key="folder-" + provider)
+    paths = [p for p in paths if (p.parts[0] if len(p.parts) > 1 else ".") == group]
+    with st.form(f"folder-{provider}:{profile}:{group}", clear_on_submit=True):
+        selected = st.multiselect("Files to archive", [str(p) for p in paths])
+        submitted = st.form_submit_button("Review folder files")
+    if not submitted:
+        return
+    if not selected:
+        st.warning("Choose at least one statement.")
+        return
+    opened = []
+    for filename in selected:
+        st.text(filename)
+        try:
+            digest, new = receive_local(archive, provider, profile, Path(filename))
+            item = archive.item(digest)
+            if not new:
+                st.info("Already archived. No duplicate created.")
+                st.text(f"Original destination: {item['provider']} / {item['profile']}")
+            else:
+                archive.inspect(digest)
+                st.success("Ready for preview.")
+            opened.append(digest)
+        except ValueError as exc:
+            st.error(str(exc))
+        except (OSError, sqlite3.Error):
+            st.error("Cannot access the selected file or archive.")
+    if opened:
+        st.session_state["selected"] = opened[0]
         st.session_state.pop("history_search", None)
 
 
@@ -127,6 +173,10 @@ def review(archive: Archive, item: dict) -> None:
         with st.expander("Schema and mappings"):
             st.json(json.loads(item["schema_info"]))
             st.json(json.loads(item["config"]))
+        held = archive.held(digest)
+        if held:
+            st.warning(f"{len(held)} source events retained separately for review.")
+            st.dataframe(held, hide_index=True, alt="Source events excluded from payment observations")
         show_rows(archive.records(digest), digest)
         return
     if item["state"] == "Validation failed":
@@ -141,11 +191,55 @@ def review(archive: Archive, item: dict) -> None:
         st.session_state.tables = archive.inspect(digest)
         st.session_state.active_digest = digest
     tables = st.session_state.tables
+    export = recognize(item["provider"], Path(item["filename"]).suffix.lower(), tables)
+    if export:
+        st.subheader("Provider preview")
+        st.text(f"{item['provider']} / {export.sheet}")
+        st.caption("Detected locally. No AI call. Payment status is reported by the source. "
+                   "Counts include any failed and pending attempts. No bank reconciliation yet.")
+        if len(tables) > 1:
+            st.info("Only the matching transaction sheet is used. The original workbook retains all sheets.")
+        config = export.config()
+        records, errors = archive.preview(digest, tables, config)
+        if export.metadata:
+            st.caption(f"{export.metadata} metadata, blank or footer rows preserved separately.")
+        if export.review:
+            st.warning(f"{len(export.review)} events without a verified direction or payment amount. "
+                       "They will be saved for review outside the payment observations.")
+            st.dataframe([{"Row": n, "Reason": reason, "Source": " | ".join(tables[export.sheet][n-1])}
+                          for n, reason in export.review.items()], hide_index=True,
+                         alt="Source events held for review and their reasons")
+        if errors:
+            st.error("Import blocked. Review invalid source rows.")
+            st.dataframe([{"Row": n, "Issue": msg} for n, msg in errors.items()],
+                         hide_index=True, alt="Validation errors by original source row")
+            return
+        if not records:
+            st.info("No directional payment observations. The original remains archived.")
+            return
+        days = [r.transaction_date for r in records]
+        st.caption(f"{len(records)} observations from {min(days)} to {max(days)}")
+        show_rows([r.model_dump(mode="json") for r in records], digest + ":provider")
+        if st.button(f"Import {len(records)} records", type="primary", key="save-" + digest):
+            archive.save(digest, config)
+            st.session_state.pop("tables", None)
+            st.session_state.pop("active_digest", None)
+            st.rerun()
+        return
     sheet = st.selectbox("Worksheet or table", list(tables), key=digest + "sheet")
     st.text(sheet)
     if len(tables) > 1:
         st.warning("Only the chosen sheet will be imported. Export separate files for additional transaction sheets.")
     table = tables[sheet]
+    if supplementary(item["provider"], table):
+        st.info("Supplementary Google export. Direction and overlap with Google Pay activity "
+                "are unverified. Kept outside payment observations.")
+        st.text(" | ".join(table[0]))
+        st.caption(f"{len(table)-1} supporting rows")
+        if len(table) > 1:
+            st.dataframe([dict(zip(table[0], row)) for row in table[1:]],
+                         hide_index=True, alt="Supporting records from the Google export")
+        return
     if not table:
         st.warning("This sheet is empty. Select a transaction sheet.")
         return
@@ -236,6 +330,7 @@ try:
         st.subheader("Add statements")
         st.text(f"{provider}  /  {profile}")
         upload(archive, provider, profile)
+        folder_inbox(archive, provider, profile)
     history = archive.history()
     left, middle, right = st.columns(3)
     left.metric("Archived files", len(history))

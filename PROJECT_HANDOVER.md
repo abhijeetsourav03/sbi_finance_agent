@@ -27,3 +27,10 @@ The combined synthetic suite passed 39 tests. No live Gmail call, financial pars
 Approved layouts now persist in each owner's SQLite archive. Choose Remember before a valid import. Reordered columns are remapped by label and every file still requires confirmation. New layouts receive local suggestions with optional, manual Ollama assistance. No existing imports were used for automatic training.
 
 51 synthetic tests passed across tests/test_schema.py, tests/test_statement_manager.py and tests/test_gmail_storage.py. A temporary local Streamlit server matched a reordered statement with a shifted header. Two live qwen2.5-coder:3b checks used only synthetic labels. One returned three suggestions, another returned none. No real statement layouts have been verified. Changes to value conventions with unchanged headers still require human review.
+
+
+## UPI folder ingestion, 29 December 2026
+
+Verified the local previews for Google Pay activity HTML, Paytm transaction XLSX, PhonePe transaction CSV and Navi text PDF. This was a read-only validation of provider layouts. No personal rows, paths, balances or live SQLite database are included in the commit. The user confirms profile assignment and import in Streamlit. BHIM and CRED remain unverified.
+
+The combined suite passed 60 synthetic tests. A temporary loopback Streamlit instance displayed the folder picker and retained layout suggestions. An AppTest confirmed folder intake with a synthetic file and a separate import action. No bank reconciliation, automatic categorization or remote calls were performed.

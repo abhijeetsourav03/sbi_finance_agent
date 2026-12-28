@@ -9,6 +9,7 @@ import sqlite3
 
 from .formats import READERS, read_tables
 from .normalize import normalize
+from .providers import recognize, supplementary
 from .schema import fingerprint, names_for
 
 ROOT = Path(__file__).resolve().parents[2] / "data" / "statement_manager"
@@ -80,9 +81,10 @@ class Archive:
     def receive(self, provider: str, profile: str, filename: str, data: bytes) -> tuple[str, bool]:
         name = PureWindowsPath(filename)
         reserved = ntpath.isreserved(filename) if hasattr(ntpath, "isreserved") else name.is_reserved()
+        html = provider == "Google Pay" and name.suffix.lower() == ".html"
         if (not filename or name.name != filename or reserved
                 or any(c in '<>:"/\\|?*' or ord(c) < 32 for c in filename)
-                or name.suffix.lower() not in READERS):
+                or (not html and name.suffix.lower() not in READERS)):
             raise ValueError("Use a plain CSV, XLSX or PDF filename without path components.")
         if not data or len(data) > 20 * 1024**2:
             raise ValueError("Select a nonempty file up to 20 MB.")
@@ -122,6 +124,7 @@ class Archive:
             if sha256(data).hexdigest() != digest:
                 raise ValueError("Archive checksum mismatch.")
             tables = read_tables(item["provider"], item["filename"], data)
+            export = recognize(item["provider"], Path(item["filename"]).suffix.lower(), tables)
         except (OSError, ValueError) as exc:
             message = "Cannot open archived file." if isinstance(exc, OSError) else str(exc)
             with self.connect() as db:
@@ -129,15 +132,25 @@ class Archive:
                               WHERE digest=? AND state!='Imported'""", (message, digest))
             raise ValueError(message) from None
         with self.connect() as db:
-            db.execute("""UPDATE imports SET schema_info=?,state='Awaiting mapping',errors=NULL
+            state = "Ready for review" if export else "Awaiting mapping"
+            if any(supplementary(item["provider"], t) for t in tables.values()):
+                state = "Supporting file"
+            db.execute("""UPDATE imports SET schema_info=?,state=?,errors=NULL
                           WHERE digest=? AND state IN ('Awaiting mapping','Read error')""",
-                       (json.dumps({k: v[0] if v else [] for k, v in tables.items()}), digest))
+                       (json.dumps({k: v[0] if v else [] for k, v in tables.items()}), state, digest))
         return tables
 
     def preview(self, digest: str, tables: dict, config: dict):
         item = self.item(digest)
         source = {k: item[k] for k in ("provider", "profile", "filename")}
         sheet = config["sheet"]
+        if config.get("adapter"):
+            export = recognize(item["provider"], Path(item["filename"]).suffix.lower(), tables)
+            if not export or export.sheet != sheet or config != export.config():
+                raise ValueError("Statement layout changed. Review the file again.")
+            return export.preview(dict(source, sha256=digest, sheet=sheet))
+        if supplementary(item["provider"], tables[sheet]):
+            raise ValueError("Supporting file without explicit payment direction.")
         return normalize(tables[sheet], config["header"], config["mapping"],
                          config["unit"], config["order"], dict(source, sha256=digest, sheet=sheet))
 
@@ -174,6 +187,8 @@ class Archive:
         tables = self.inspect(digest)
         rows = tables[config["sheet"]]
         records, errors = self.preview(digest, tables, config)
+        if not records and not errors:
+            raise ValueError("No directional records. Original retained.")
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             if db.execute("SELECT state FROM imports WHERE digest=?", (digest,)).fetchone()[0] == "Imported":
@@ -196,6 +211,17 @@ class Archive:
             db.execute("""UPDATE imports SET state='Imported',errors=NULL,n=?,first_day=?,last_day=?
                           WHERE digest=?""", (len(records), min(days).isoformat(), max(days).isoformat(), digest))
         return len(records)
+
+    def held(self, digest: str) -> list[dict]:
+        item = self.item(digest)
+        config = json.loads(item["config"] or "{}")
+        reasons = config.get("review", {})
+        if not reasons:
+            return []
+        with self.connect() as db:
+            return [{"Row": n, "Reason": reasons[str(n)], "Source": " | ".join(json.loads(cells))}
+                    for n, cells in db.execute("SELECT row_number,cells FROM source_rows WHERE digest=? ORDER BY row_number",
+                                               (digest,)) if str(n) in reasons]
 
     def records(self, digest: str) -> list[dict]:
         with self.connect() as db:

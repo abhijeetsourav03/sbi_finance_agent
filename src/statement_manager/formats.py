@@ -134,7 +134,14 @@ ADAPTERS: dict[tuple[str, str], Reader] = {}
 
 def read_tables(provider: str, filename: str, data: bytes) -> dict[str, Table]:
     suffix = Path(filename).suffix.lower()
-    reader = ADAPTERS.get((provider, suffix), READERS[suffix])
+    from .exports import google_activity, navi_pdf
+
+    reader = ADAPTERS.get((provider, suffix)) or {
+        ("Google Pay", ".html"): google_activity,
+        ("Navi", ".pdf"): navi_pdf,
+    }.get((provider, suffix), READERS.get(suffix))
+    if reader is None:
+        raise FormatError("Unsupported provider or format.")
     try:
         tables = reader(data)
     except (UnicodeError, csv.Error) as exc:

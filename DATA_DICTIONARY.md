@@ -14,3 +14,10 @@ An import count measures observations, including any pending and failed rows. Da
 ## layouts
 
 One approved version per owner database, provider, profile, file extension and header-set signature. The config stores field-to-header names, source units and date order. Version, approval time and approving import digest provide history. Latest version wins within this scope. No example transaction values enter the layout template.
+
+
+## Provider imports
+
+Provider-v1 config stores the selected table, header index, metadata count and review reasons keyed by 1-based source row. Held rows are accessible through source_rows without creating directional observations. Supporting Google CSVs stay at file level, outside observations.
+
+Paytm uses explicit signs and preserves the supplied UPI reference. PhonePe supplies direction, provider ID, instrument and UPI reference. Navi logical rows carry a PDF page number and the labelled UPI transaction ID. Google activity stores the reported status if recognized and the explicit IST timestamp. Activity descriptions are evidence, not verified merchant identities.

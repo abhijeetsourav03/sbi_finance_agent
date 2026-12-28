@@ -31,3 +31,8 @@ Move existing Gmail downloads into data/statement_manager/banks/sbi/gmail, prese
 ## Schema recognition follow-up
 
 Verify opt-in persistence across restarts, reordering, scope isolation, changed headers, invalid rows and malformed model output. The manual import path must work without a model. Real provider adapter validation remains pending.
+
+
+## UPI export follow-up
+
+Implemented folder discovery and deterministic previews for four observed provider layouts. Verified synthetic import and local read-only previews. Pending BHIM and CRED samples, owner confirmation of payment profiles, and later reconciliation of held and overlapping events.

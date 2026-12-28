@@ -8,13 +8,25 @@ From the repository root, start the manager with the existing local Python envir
 .\.venv\Scripts\python.exe -m streamlit run statement_manager.py --server.address 127.0.0.1 --browser.gatherUsageStats=false
 ```
 
-For a fresh environment, install requirements-manager.txt first. The app uses Streamlit, openpyxl, PyMuPDF and Pydantic. SQLite ships with Python. Keep the app on localhost. Only import trusted files. The app does not scan existing workbooks or require Gmail credentials.
+For a fresh environment, install requirements-manager.txt first. The app uses Streamlit, openpyxl, PyMuPDF and Pydantic. SQLite ships with Python. Keep the app on localhost. Only import trusted files. The app lists the selected UPI drop folder in the default local workspace. It does not scan SBI workbooks or require Gmail credentials.
 
 1. Choose a provider and account alias. Select **+ New profile** to name an old account or mobile profile. Avoid typing private account numbers. The provider and profile apply to the whole upload batch.
 2. Choose multiple files from any folder. Click **Save files for review**. Originals go into the provider archive automatically. Re-uploading the same bytes under any filename in this workspace shows the original entry.
 3. Open each archived statement. Check its sheet, header row, source units, date order and mapped fields. Only one transaction sheet can be imported per file. Export additional sheets separately. Unrecognized columns can be assigned manually.
 4. Check the normalized records. **Import records** saves the entire selected table after validation. Invalid rows block the whole import. You can save the validation report or adjust mappings. Read failures stay in history.
 5. Inspect date spans and overlaps in **Coverage and overlaps**. No financial totals are calculated at this stage.
+
+### Use statements already copied to provider folders
+
+Run the default `local` workspace. Select a provider, then set the intended payment profile, using **+ New profile** for historical accounts. In **Files in this provider folder**, choose a source subfolder and select files for that profile. Click **Review folder files**. Original files stay in place. SHA-256 checks also cover files previously uploaded through the file picker. Select each archived file in **Import history**, review the normalized preview and click **Import** to save observations.
+
+* **Google Pay** ? select My Activity HTML in each export folder separately. The app reads payment activity as text locally without rendering the HTML. Product, memo and reward CSVs are supporting files. Their rows are excluded from payment counts. JSON is outside this workflow.
+* **Paytm** ? select the XLSX exports. The transaction worksheet is identified by its complete header. Unsigned holds, releases and self-transfers are retained for separate review.
+* **PhonePe** ? choose the transaction CSV. Source row numbering includes the preamble. Recognized footer text is preserved with the original.
+* **Navi** ? choose the text statement PDF. This adapter requires the observed headings, positions, transaction ID and payment wording.
+* **BHIM and CRED** ? use the existing generic readers and manual mapping pending provider samples.
+
+Folder discovery runs only for the default local owner and excludes managed archive folders. Other workspaces can use direct uploads. Review results before importing. Observations may include failed or pending payments, duplicates across statements and missing statuses.
 
 ### Reuse an approved layout
 
@@ -30,9 +42,9 @@ Set a separate workspace before launching the command above with `$env:STATEMENT
 
 ### Accepted formats
 
-UTF-8 CSV, XLSX and simple text PDFs with a consistent single table per page. Scanned, password-protected or complex documents need a different export. The generic reader requires a date plus either direction and positive amount or separate debit and credit columns. Date order supports ISO, DMY and MDY with optional 24-hour time. Amounts must be INR with up to two decimals or integer paise. Maximum upload is 20 MB per file, 50,000 rows, 150 columns and one million cells per table. No real UPI layout has been certified.
+UTF-8 CSV, XLSX and simple text PDFs with a consistent single table per page. Scanned, password-protected or complex documents need a different export. The generic reader requires a date plus either direction and positive amount or separate debit and credit columns. Date order supports ISO, DMY and MDY with optional 24-hour time. Amounts must be INR with up to two decimals or integer paise. Maximum upload is 20 MB per file, 50,000 rows, 150 columns and one million cells per table. Provider readers cover only the export layouts described above.
 
-Run the synthetic suite with `.\.venv\Scripts\python.exe -m pytest tests/test_statement_manager.py tests/test_schema.py -q`. See [the audit and plan](TASKS.md) and [handover](PROJECT_HANDOVER.md).
+Run the synthetic suite with `.\.venv\Scripts\python.exe -m pytest tests/test_statement_manager.py tests/test_schema.py tests/test_provider_exports.py -q`. See [the audit and plan](TASKS.md) and [handover](PROJECT_HANDOVER.md).
 
 ## Legacy Gmail and SBI pipeline
 
