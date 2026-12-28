@@ -1,4 +1,3 @@
-
 # src/master_transaction_builder.py
 
 from collections import defaultdict
@@ -10,6 +9,7 @@ import re
 
 import pandas as pd
 
+from .config import STATEMENTS_DIR
 from .excel_reader import (
     PROJECT_ROOT,
     get_excel_passwords,
@@ -21,7 +21,7 @@ from .sbi_transaction_extractor import (
 )
 
 
-INPUT_DIR = PROJECT_ROOT / "data" / "raw_statements"
+INPUT_DIR = STATEMENTS_DIR
 OUTPUT_DIR = PROJECT_ROOT / "data" / "processed"
 
 MASTER_PATH = OUTPUT_DIR / "sbi_master_transactions.xlsx"

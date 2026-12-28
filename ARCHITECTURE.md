@@ -9,3 +9,8 @@
 * The UI keeps the selected table in local session state. No shared financial data cache. SQLite and files are unencrypted. Separate owner labels isolate workspaces, without authenticating people sharing one computer. Use a dedicated OS account and loopback only.
 
 The next stage must link observations to authoritative bank movements with reviewed evidence. Never aggregate all observations as settled payments.
+
+
+## Gmail archive
+
+Gmail downloads use a dedicated gmail subdirectory under data/statement_manager/banks/sbi and the existing data/manifest.json. This is separate from the hashed manual upload folders and owner databases. The fetcher and legacy Excel consumers use the same path resolver. Only the manual upload workflow creates Statement Manager observations.

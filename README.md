@@ -69,7 +69,7 @@ Fetch SBI Statement Attachments
     |
     v
 Encrypted SBI Excel Statements
-(data/raw_statements/)
+(data/statement_manager/banks/sbi/gmail/)
     |
     v
 Excel Decryption
@@ -102,7 +102,11 @@ Run these commands from the project root, in order.
 python -m src.main
 ```
 
-Downloads matching SBI Excel attachments from Gmail.
+Downloads matching Gmail attachments into `data/statement_manager/banks/sbi/gmail/`. This dedicated folder is separate from manual Statement Manager imports. Downloading does not automatically parse or insert statements into SQLite. Attachment keys and saved paths remain in `data/manifest.json`.
+
+The old `STATEMENTS_DIR=data/raw_statements` value automatically redirects to the new default. Other custom paths still take precedence. The SBI Excel readers and master builder share this setting.
+
+For older checkouts with manifest-tracked files still in `data/raw_statements/`, stop the fetcher before running `python -m src.gmail_storage` once. This command targets the default path, requires same-volume hard-link support, checks sizes and collisions, and leaves unrelated files alone. The migration is already complete on this workstation.
 
 **Step 2 — Generate master transactions**
 

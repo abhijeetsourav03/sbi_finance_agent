@@ -13,3 +13,10 @@ Work began from 815f31a on `feature/phase-2.1-transaction-categorization`. See [
 ## Pending
 
 Request locally available redacted exports for each real provider before building adapters. Prefer schema-only examples including headers, non-sensitive sample rows and date, amount and status conventions. Do not send private records to cloud services. Test unsupported layouts and preserve rejected rows before claiming compatibility. The current reader handles simple unlocked files only. The next milestone is bank reconciliation, subject to review. No model, rules, review center, dataset publication or chat integration was implemented.
+
+
+## Gmail storage follow-up
+
+Moved the manifest-listed Gmail files from data/raw_statements into data/statement_manager/banks/sbi/gmail. Verified file identities, sizes, modification times, unchanged attachment metadata and a zero-change repeat run. The local data tree is shared between Git branches. Older branches may still expect the original location.
+
+The combined synthetic suite passed 39 tests. No live Gmail call, financial parsing, automatic SQLite import or processed workbook changes were performed during relocation.

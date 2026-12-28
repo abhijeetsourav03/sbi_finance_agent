@@ -4,7 +4,7 @@ Initial branch `feature/phase-2.1-transaction-categorization` was renamed from v
 
 ## Audit before implementation
 
-* Gmail downloads allowed attachments with a message/part/name manifest. The default input is data/raw_statements, despite README's data/raw example. This identifies attachments, not identical bytes across downloads.
+* Gmail downloads allowed attachments with a message/part/name manifest. At audit time the default input was data/raw_statements. This identifies attachments, not identical bytes across downloads.
 * The legacy master expects a single sheet from encrypted Email_Statement Excel files. Its extractor is byte-identical to excel_reader and lacks extract_sheet and validate_statement. The conflicts list is commented out. Date and daily sequence can conflate different movements, and float conversion loses exact-money guarantees. Do not run this path for new uploads.
 * The categorizer uses static narration rules and produces categorized, monthly, review and overview sheets. It lacks personalized approval, rule versions and cross-source matching. Retain this CLI unchanged.
 * Reuse openpyxl, existing local Python environment, provider-independent master column names and exact IDs where supplied. Isolate uploads from Gmail, credentials, existing files and private statements. No AutoGen changes.
@@ -21,3 +21,8 @@ Initial branch `feature/phase-2.1-transaction-categorization` was renamed from v
 ## Statement Manager result
 
 Implemented and tested generic statement intake on the Phase 2.1 branch. All 34 synthetic tests passed. Provider-specific validation remains open pending local redacted examples. Stop here for review before reconciliation.
+
+
+## Gmail storage follow-up
+
+Move existing Gmail downloads into data/statement_manager/banks/sbi/gmail, preserve the manifest and leave manual files untouched. Completed with collision, rollback, repeat-run and mocked fetch tests. The previously identified SBI extraction issues remain open.

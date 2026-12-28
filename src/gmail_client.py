@@ -129,14 +129,17 @@ def download_attachments_for_message(service, message_id, manifest):
 
         file_bytes = base64.urlsafe_b64decode(encoded.encode("utf-8"))
         STATEMENTS_DIR.mkdir(parents=True, exist_ok=True)
-        output_name = f"{message_id[:12]}_{filename}"
-        output_path = STATEMENTS_DIR / output_name
-
-        # Never overwrite an existing local file.
-        if output_path.exists():
-            output_path = STATEMENTS_DIR / f"{message_id[:12]}_copy_{filename}"
-
-        output_path.write_bytes(file_bytes)
+        # Multiple parts can share the same filename. Reserve each path exclusively.
+        index = 0
+        while True:
+            marker = "" if index == 0 else ("copy_" if index == 1 else f"copy{index}_")
+            output_path = STATEMENTS_DIR / f"{message_id[:12]}_{marker}{filename}"
+            try:
+                with output_path.open("xb") as stream:
+                    stream.write(file_bytes)
+                break
+            except FileExistsError:
+                index += 1
 
         manifest.setdefault("downloaded", []).append({
             "attachment_key": key,

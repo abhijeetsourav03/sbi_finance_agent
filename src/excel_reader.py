@@ -6,6 +6,11 @@ import msoffcrypto
 import pandas as pd
 from dotenv import load_dotenv
 
+if __package__:
+    from .gmail_storage import gmail_directory
+else:
+    from gmail_storage import gmail_directory
+
 
 # Load .env from the project root
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -84,7 +89,7 @@ def read_encrypted_excel(file_path, passwords):
 
 
 def inspect_sbi_statements():
-    folder = PROJECT_ROOT / "data" / "raw_statements"
+    folder = gmail_directory(PROJECT_ROOT, os.getenv("STATEMENTS_DIR"))
 
     files = sorted(folder.glob("*Email_Statement*.xlsx"))
     passwords = get_excel_passwords()
@@ -125,7 +130,7 @@ def inspect_sbi_statements():
 
 
 def inspect_statement_structure():
-    folder = PROJECT_ROOT / "data" / "raw_statements"
+    folder = gmail_directory(PROJECT_ROOT, os.getenv("STATEMENTS_DIR"))
     files = sorted(folder.glob("*Email_Statement*.xlsx"))
     passwords = get_excel_passwords()
 
