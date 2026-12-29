@@ -1,4 +1,4 @@
-"""Validated, per-owner UPI workbooks indexed by original file content."""
+"""Keep tabular sources in SQLite and extracted documents alongside the provider."""
 from decimal import Decimal
 from hashlib import sha256
 from io import BytesIO
@@ -83,13 +83,16 @@ def _key(item):
     return (item["digest"], item["provider"], item["profile"], item["kind"], VERSION)
 
 
-def _path(archive, item, name):
-    base = archive.root.parent if archive.root == ROOT.resolve() else archive.root
+def _path(archive, item, name, *, legacy=False):
+    base = archive.root
     location = PROVIDERS[item["provider"]]
     if not location.startswith("upi/") or Path(name).name != name:
         raise ValueError("Invalid processed statement location.")
-    dest = (base / "processed" / location / archive.owner[:24] /
-            identity(item["profile"])[:24] / name)
+    folder = base / location / "processed"
+    if legacy:
+        base = archive.root.parent if archive.root == ROOT.resolve() else archive.root
+        folder = base / "processed" / location
+    dest = folder / archive.owner[:24] / identity(item["profile"])[:24] / name
     if dest.resolve() != dest or not dest.is_relative_to(base):
         raise ValueError("Processed files must remain in the local workspace.")
     return dest
@@ -97,6 +100,8 @@ def _path(archive, item, name):
 
 def publish(db, archive, item, rows):
     """Publish only after re-reading and comparing every normalized value."""
+    if Path(item["filename"]).suffix.lower() not in {".pdf", ".html"}:
+        raise ValueError("Only PDF and HTML statements need extracted workbooks.")
     data = _encode(rows)
     if _decode(data, item) != rows:
         raise ValueError("Processed statement verification failed.")
@@ -132,7 +137,15 @@ def cached(archive, item):
         return None
     path = _path(archive, item, entry["workbook"])
     if not path.is_file():
-        raise InvalidWorkbook("Processed workbook missing.")
+        old = _path(archive, item, entry["workbook"], legacy=True)
+        if not old.is_file():
+            raise InvalidWorkbook("Processed workbook missing.")
+        data = old.read_bytes()
+        if sha256(data).hexdigest() != entry["checksum"] or len(_decode(data, entry)) != entry["n"]:
+            raise InvalidWorkbook("Legacy extraction failed verification.")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("xb") as output:
+            output.write(data)
     data = path.read_bytes()
     if sha256(data).hexdigest() != entry["checksum"]:
         raise InvalidWorkbook("Processed workbook missing or changed.")
@@ -161,11 +174,39 @@ def _extract(provider, path, data, digest, label, plans, ask_pdf):
     return rows
 
 
+def _tabular(archive, item, source, label):
+    """Imported records already live in observations. Cache folder-only files separately."""
+    digest, provider = item["digest"], item["provider"]
+    if item["kind"] == "import":
+        rows = archive.records(digest)
+        if len(rows) != item["n"]:
+            raise ValueError("Archived payment count mismatch.")
+        return rows, "Reused SQLite import"
+
+    key = (digest, provider, VERSION)
+    with archive.connect() as db:
+        entry = db.execute("""SELECT * FROM folder_tables
+                            WHERE digest=? AND provider=? AND version=?""", key).fetchone()
+    if entry and sha256(entry["payload"].encode()).hexdigest() == entry["checksum"]:
+        rows = json.loads(entry["payload"])
+        if len(rows) != entry["n"]:
+            raise ValueError("Saved statement count mismatch.")
+        return rows, "Reused"
+    rows = _extract(provider, Path(item["filename"]), source, digest, label, {}, False)
+    payload = json.dumps(rows, separators=(",", ":"))
+    with archive.connect() as db:
+        db.execute("""INSERT OR REPLACE INTO folder_tables
+                   (digest,provider,version,filename,payload,checksum,n) VALUES(?,?,?,?,?,?,?)""",
+                   (*key, item["filename"], payload, sha256(payload.encode()).hexdigest(), len(rows)))
+    return rows, "Processed" if not entry else "Rebuilt changed SQLite data"
+
+
 def collect(archive, selected, *, ask_pdf=False, activity=None):
     """Select verified records by original hash, including imports predating the registry."""
     records, seen, plans = [], set(), {}
     imported = {r["digest"]: r for r in archive.history() if r["state"] == "Imported"}
     for label, origin in selected.items():
+        data = None
         if isinstance(origin, str):
             digest = origin
             if digest not in imported:
@@ -190,28 +231,33 @@ def collect(archive, selected, *, ask_pdf=False, activity=None):
         if digest in seen:
             raise ValueError("Same file selected twice. Choose one copy per export.")
         seen.add(digest)
-        action = "Processed"
-        try:
-            hit = cached(archive, item)
-        except InvalidWorkbook:
-            hit = None
-            action = "Rebuilt missing or changed workbook"
-        if hit is not None:
-            rows, dest = hit
-            action = "Reused"
+        if Path(item["filename"]).suffix.lower() in {".csv", ".xlsx"}:
+            rows, action = _tabular(archive, item, data, label)
+            dest = None
         else:
-            if item["kind"] == "import":
-                rows = archive.records(digest)
-                if len(rows) != item["n"]:
-                    raise ValueError("Archived payment count mismatch.")
-                if action == "Processed":
-                    action = "Reused SQLite import"
+            action = "Processed"
+            try:
+                hit = cached(archive, item)
+            except InvalidWorkbook:
+                hit = None
+                action = "Rebuilt missing or changed workbook"
+            if hit is not None:
+                rows, dest = hit
+                action = "Reused"
             else:
-                rows = _extract(provider, path, data, digest, label, plans, ask_pdf)
-            with archive.connect() as db:
-                dest = publish(db, archive, item, rows)
+                if item["kind"] == "import":
+                    rows = archive.records(digest)
+                    if len(rows) != item["n"]:
+                        raise ValueError("Archived payment count mismatch.")
+                    if action == "Processed":
+                        action = "Reused SQLite import"
+                else:
+                    rows = _extract(provider, path, data, digest, label, plans, ask_pdf)
+                with archive.connect() as db:
+                    dest = publish(db, archive, item, rows)
         if activity is not None:
             activity.append({"Source": label, "Profile": item["profile"], "Status": action,
-                             "Rows": len(rows), "Workbook": str(dest)})
+                             "Rows": len(rows), "Storage": "Excel" if dest else "SQLite",
+                             "Workbook": str(dest) if dest else None})
         records.extend(rows)
     return records

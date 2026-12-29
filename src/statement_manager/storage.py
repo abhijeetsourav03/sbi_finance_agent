@@ -45,6 +45,11 @@ class Archive:
                     filename TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP,
                     state TEXT DEFAULT 'Awaiting mapping', schema_info TEXT, config TEXT,
                     errors TEXT, n INTEGER DEFAULT 0, first_day TEXT, last_day TEXT);
+                CREATE TABLE IF NOT EXISTS folder_tables(
+                    digest TEXT NOT NULL, provider TEXT NOT NULL, version INTEGER NOT NULL,
+                    filename TEXT NOT NULL, payload TEXT NOT NULL, checksum TEXT NOT NULL,
+                    n INTEGER NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY(digest,provider,version));
                 CREATE TABLE IF NOT EXISTS processed_statements(
                     digest TEXT NOT NULL, provider TEXT NOT NULL, profile TEXT NOT NULL,
                     kind TEXT NOT NULL, version INTEGER NOT NULL, filename TEXT NOT NULL,
@@ -258,7 +263,8 @@ class Archive:
                            ((r.observation_id, digest, r.row_number, r.transaction_date.isoformat(),
                              r.amount_paise, r.direction, r.model_dump_json()) for r in records))
             item = dict(db.execute("SELECT * FROM imports WHERE digest=?", (digest,)).fetchone())
-            if PROVIDERS[item["provider"]].startswith("upi/"):
+            if (PROVIDERS[item["provider"]].startswith("upi/")
+                    and Path(item["filename"]).suffix.lower() in {".pdf", ".html"}):
                 from .processed import publish
                 publish(db, self, dict(item, kind="import"), [r.model_dump(mode="json") for r in records])
             days = [r.transaction_date for r in records]

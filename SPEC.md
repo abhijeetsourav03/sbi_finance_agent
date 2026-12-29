@@ -26,4 +26,4 @@ Allow explicit local schema assistance for repeated payment PDFs. Supply only ma
 
 ## Processed statement reuse
 
-Reuse validated UPI statements by source hash across enrichment runs. Keep normalized Excel workbooks private and scoped to their owner and profile. Revalidate changed inputs and preserve prior results. A comparison never grants permission to apply a proposed template to another file.
+Reuse validated UPI data by source hash. Keep CSV and Excel records in SQLite and generate extracted workbooks only for PDF and HTML sources. Store extracts under the provider, isolate owners and profiles and exclude processed folders from input discovery. Preserve original statements and consolidate SBI results in the outer processed directory.

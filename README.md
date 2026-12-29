@@ -14,9 +14,11 @@ If the app reports an invalid amount, check the indicated row and debit, credit 
 
 ### Processed statements
 
-The first successful import or folder comparison writes a verified Excel workbook under data/processed/upi in the provider, owner and profile folders. Custom workspaces keep processed files inside their configured root. Expand **Processed statements** after comparison to see the source, reuse status, row count and workbook location.
+Select the original file or its imported entry. **Processed statements** shows the source, storage method, reuse status, record count and any generated workbook path.
 
-Keep selecting the original file or imported entry. The app checks its SHA-256 hash and the saved workbook checksum. Unchanged statements reuse normalized data across restarts without parsing the original or asking Qwen. Changed content gets a new workbook. Missing or edited processed copies are rebuilt from approved SQLite observations or the original folder file. Manual edits to a generated workbook do not change the financial data used for enrichment.
+- CSV and XLSX statements are mapped directly. Their normalized records stay in the owner's SQLite database. No extra workbook is created.
+- PDF and HTML statements produce a verified workbook in the provider's processed folder, for example data/statement_manager/upi/google_pay/processed/. Owner and profile subfolders keep extractions separate. The source picker skips processed folders.
+- The application checks the source SHA-256 and reuses validated records across restarts. Changed input is processed again. Missing or edited extracted workbooks are rebuilt from approved records or the original source. The outer data/processed directory is for consolidated SBI outputs.
 
 ### Inspect the SBI ledger
 

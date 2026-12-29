@@ -238,3 +238,23 @@ def test_profile_import_takes_precedence_and_isolated(tmp_path):
             assert activity[-1]["Status"] == "Reused SQLite import"
             reader.assert_not_called()
     assert paths[0] != paths[1]
+
+
+def test_provider_local_extract_and_previous_layout(tmp_path):
+    from pathlib import Path
+    from src.statement_manager.review_ui import collect, sources
+    store = Archive(tmp_path, "local")
+    base = tmp_path / "upi/google_pay"
+    (base / "source.pdf").write_bytes(sample())
+    activity = []
+    rows = collect(store, sources(store, []), activity=activity)
+    dest = Path(activity[0]["Workbook"])
+    assert dest.is_relative_to(base / "processed")
+    assert len(sources(store, [])) == 1
+    old = tmp_path / "processed/upi/google_pay" / dest.relative_to(base / "processed")
+    old.parent.mkdir(parents=True)
+    dest.rename(old)
+    with patch("src.statement_manager.processed.read_tables") as reader:
+        assert collect(store, sources(store, [])) == rows
+        reader.assert_not_called()
+    assert dest.read_bytes() == old.read_bytes()

@@ -17,7 +17,8 @@ def candidates(archive: Archive, provider: str) -> list[Path]:
         suffixes.add(".html")
     paths = []
     for base, dirs, files in folder.walk():
-        dirs[:] = [name for name in dirs if not re.fullmatch("[0-9a-f]{24}", name)
+        dirs[:] = [name for name in dirs if name.casefold() != "processed"
+                   and not re.fullmatch("[0-9a-f]{24}", name)
                    and not name.startswith(".") and (base / name).resolve() == base / name]
         for name in files:
             path = base / name

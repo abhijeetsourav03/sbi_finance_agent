@@ -40,6 +40,8 @@ def test_paytm(store):
     book.save(buf)
     row, held = commit(store, "Paytm", "statement.xlsx", buf.getvalue())
     assert row["direction"] == "debit" and row["amount_paise"] == 120005
+    assert not (store.root / "upi/paytm/processed").exists()
+    assert not (store.root / "processed").exists()
     assert row["sheet"] == "Details" and row["upi_reference"] == "001234567890"
     assert [h["Row"] for h in held] == [3, 4]
 
@@ -137,3 +139,39 @@ def test_ui_folder_import(store, tmp_path, monkeypatch):
     next(b for b in app.button if b.label == "Import 1 records").click().run()
     assert not app.exception and not app.error
     assert len(store.records(store.history()[0]["digest"])) == 1
+
+
+def test_tabular_sources_use_sqlite(store):
+    from unittest.mock import patch
+    from src.statement_manager.review_ui import collect, sources
+
+    csv = store.root / "upi/phonepe/source.csv"
+    csv.write_bytes(phonepe())
+    book = openpyxl.Workbook()
+    book.active.append(PAYTM)
+    book.active.append(["22/02/2025", "10:13:00", "Paid to Example", "", "", "-1,200.05",
+                        "001234567890", "", "", "", ""])
+    original = store.root / "upi/paytm/source.xlsx"
+    book.save(original)
+    files = sources(store, [])
+    activity = []
+    rows = collect(store, files, activity=activity)
+    assert len(rows) == 2 and all(x["Storage"] == "SQLite" and not x["Workbook"] for x in activity)
+    assert list(store.root.rglob("*.xlsx")) == [original]
+    with patch("src.statement_manager.processed.read_tables") as reader:
+        assert collect(Archive(store.root, "local"), files) == rows
+        reader.assert_not_called()
+    csv.write_bytes(phonepe().replace(b"42.25", b"42.26"))
+    changed = collect(store, files)
+    assert any(r["amount_paise"] == 4226 for r in changed)
+    with store.connect() as db:
+        assert db.execute("SELECT count(*) FROM processed_statements").fetchone()[0] == 0
+        assert db.execute("SELECT count(*) FROM folder_tables").fetchone()[0] == 3
+
+
+def test_processed_subdirectories_are_excluded(store):
+    for name in ("processed", "nested/Processed"):
+        dest = store.root / "upi/google_pay" / name
+        dest.mkdir(parents=True)
+        (dest / "derived.xlsx").write_bytes(b"not input")
+    assert not candidates(store, "Google Pay")

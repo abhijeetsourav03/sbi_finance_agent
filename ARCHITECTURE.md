@@ -41,4 +41,4 @@ The repeated-block PDF reader stores source page numbers and builds a masked seq
 
 ## Processed statement reuse
 
-The per-owner processed_statements registry maps source content, provider, profile, import or folder mode and format version to a verified workbook. A confirmed import takes precedence when the selected folder bytes match it. An older import can publish directly from SQLite. New folder processing preserves originals and does not mark the file imported. Template approval remains separate. Check the workbook hash before decoding and compare all normalized fields before publication.
+Use the source SHA-256 and the owner's database to locate results. Approved imports take precedence. For CSV and XLSX, read approved observations directly or reuse a checksummed folder_tables entry. For PDF and HTML, processed_statements identifies a verified workbook in the provider's processed directory under owner and profile subdirectories. Existing verified document extracts can be recovered from the former outer cache. Ignore processed directories during discovery. Folder comparison does not approve reusable layouts or create import history.

@@ -28,7 +28,7 @@ def sources(archive, history):
 def render(archive, history, show_rows):
     st.header("SBI enrichment")
     st.caption("One row per SBI movement. Match by date, amount and UPI details. "
-               "Verified workbooks are reused when file contents match. Use imported copies for named profiles.")
+               "CSV and Excel records are reused from SQLite. PDF and HTML extracts stay with the provider. Use imported copies for named profiles.")
     files = sources(archive, history)
     path = archive.root.parent / "processed" / "sbi_master_transactions.xlsx"
     local = archive.owner == identity("local") and path.is_file() and path.resolve() == path

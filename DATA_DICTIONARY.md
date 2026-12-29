@@ -34,4 +34,4 @@ The UPI payment blocks table retains the timestamp, amount in INR, direction, or
 
 ## Processed statement reuse
 
-processed_statements records digest (original SHA-256), provider, profile, kind (folder or import), version, filename, workbook, checksum (workbook SHA-256), n (directional record count) and creation time. Normalized payments stores the observation fields with exact rupees displayed in Amount (INR). The application recovers integer paise and validates provenance on read. Renamed copies retain the first processed filename.
+folder_tables stores folder CSV/XLSX records as normalized JSON with integer paise. Its key combines source digest, provider and version in the local owner's database. It records filename, count, payload checksum and creation time. Imported tabular statements use observations. processed_statements registers PDF/HTML workbook names and checksums per original digest, provider, profile, origin kind and version. Extracted workbooks display rupees.

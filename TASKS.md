@@ -43,4 +43,4 @@ Implemented the first SBI reconciliation milestone with rupee display, exact lin
 
 ## Processed statement reuse
 
-Processed workbook reuse implemented for folder comparisons and imported observations. Regression coverage includes restarts, renames, updated content, changed or missing workbooks, prior imports and owner isolation. Initial categorization remains a separate milestone.
+Completed provider-local PDF/HTML extraction and SQLite reuse for CSV/XLSX. Regression tests cover prior workbook recovery, changes, restarts, profile isolation and exclusion of generated files. Initial categorization remains a separate milestone.
