@@ -1,5 +1,13 @@
 # SBI Finance Agent
 
+## Start here
+
+**[How to use Statement Manager on Windows](STATEMENT_MANAGER_GUIDE.md)** walks you through opening the app, adding statements, comparing payments and saving a new Excel report. Start here if you already have your SBI master workbook.
+
+**[Phase 2.1 technical record](PHASE_2_1.md)** covers the branch history, local AI, storage, matching rules, validation and known limits. [Where the data goes](PHASE_2_1.md#storage-and-recovery) explains SQLite, the processed folders and the synthetic demo.
+
+**Save your results before closing the app.** Comparing payments displays a preview. Choose **Validate and build workbook** and then **Download enriched workbook**. Keep a dated copy. The app leaves existing reports untouched.
+
 ## Phase 2.1 Statement Manager
 
 ### Adaptive document review
@@ -58,7 +66,7 @@ For a fresh environment, install requirements-manager.txt first. The app uses St
 
 1. Choose a provider and account alias. Select **+ New profile** to name an old account or mobile profile. Avoid typing private account numbers. The provider and profile apply to the whole upload batch.
 2. Choose multiple files from any folder. Click **Save files for review**. Originals go into the provider archive automatically. Re-uploading the same bytes under any filename in this workspace shows the original entry.
-3. Open each archived statement. Check its sheet, header row, source units, date order and mapped fields. Only one transaction sheet can be imported per file. Export additional sheets separately. Unrecognized columns can be assigned manually.
+3. Open each archived statement. Check its sheet, header row, source units, date order and mapped fields. The basic mapper imports one selected table. Use adaptive review to describe multiple transaction tables or export them separately. Unrecognized columns can be assigned manually.
 4. Check the normalized records. **Import records** saves the entire selected table after validation. Invalid rows block the whole import. You can save the validation report or adjust mappings. Read failures stay in history.
 5. Inspect date spans and overlaps in **Coverage and overlaps**. No financial totals are calculated at this stage.
 
@@ -66,11 +74,11 @@ For a fresh environment, install requirements-manager.txt first. The app uses St
 
 Run the default `local` workspace. Select a provider, then set the intended payment profile, using **+ New profile** for historical accounts. In **Files in this provider folder**, choose a source subfolder and select files for that profile. Click **Review folder files**. Original files stay in place. SHA-256 checks also cover files previously uploaded through the file picker. Select each archived file in **Import history**, review the normalized preview and click **Import** to save observations.
 
-* **Google Pay** ? select My Activity HTML in each export folder separately. The app reads payment activity as text locally without rendering the HTML. Product, memo and reward CSVs are supporting files. Their rows are excluded from payment counts. JSON is outside this workflow.
-* **Paytm** ? select the XLSX exports. The transaction worksheet is identified by its complete header. Unsigned holds, releases and self-transfers are retained for separate review.
-* **PhonePe** ? choose the transaction CSV. Source row numbering includes the preamble. Recognized footer text is preserved with the original.
-* **Navi** ? choose the text statement PDF. This adapter requires the observed headings, positions, transaction ID and payment wording.
-* **BHIM and CRED** ? use the existing generic readers and manual mapping pending provider samples.
+* **Google Pay** - select My Activity HTML in each export folder separately. The app reads payment activity as text locally without rendering the HTML. Product, memo and reward CSVs are supporting files. Their rows are excluded from payment counts. For a flat JSON array, use direct upload.
+* **Paytm** - select the XLSX exports. The transaction worksheet is identified by its complete header. Unsigned holds, releases and self-transfers are retained for separate review.
+* **PhonePe** - choose the transaction CSV. Source row numbering includes the preamble. Recognized footer text is preserved with the original.
+* **Navi** - choose the text statement PDF. This adapter requires the observed headings, positions, transaction ID and payment wording.
+* **BHIM and CRED** - use generic readers with adaptive review or manual mapping. Dedicated formats still need real sample validation.
 
 Folder discovery runs only for the default local owner and excludes managed archive folders. Other workspaces can use direct uploads. Review results before importing. Observations may include failed or pending payments, duplicates across statements and missing statuses.
 

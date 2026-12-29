@@ -1,0 +1,71 @@
+# Statement Manager on Windows
+
+Use this guide to add details from payment apps to your SBI transactions. You will finish with a separate Excel report. Your SBI master stays unchanged. The app does not assign spending categories yet.
+
+## 1. Get ready
+
+You need the prepared SBI master workbook and at least one payment history export for the same SBI account. Keep the original downloads. You can select them directly from Downloads. No phone connection or notifications are needed.
+
+If your statements already appear in **Import history** with the status **Imported**, go straight to step 4. If you have only raw bank statements, you still need a prepared workbook containing the **Master Transactions** sheet. Saving a raw file here does not build that workbook.
+
+## 2. Open the app
+
+On the computer where the project is already installed, open Windows PowerShell. Copy both lines below, paste them into PowerShell and press Enter.
+
+~~~
+Set-Location D:\sbi_finance_agent
+.\.venv\Scripts\python.exe -m streamlit run statement_manager.py --server.address 127.0.0.1 --browser.gatherUsageStats=false
+~~~
+
+Keep that window open. If a browser tab does not open, visit [Statement Manager](http://127.0.0.1:8501) or use the address shown in PowerShell. Expand the left sidebar to switch screens. For first-time installation, see [setup](README.md#startup-and-import).
+
+## 3. Add your payment statements
+
+1. Open **Statement Manager**. Choose the payment app under **Provider**. Use **Other** for an unfamiliar app.
+2. Choose **Payment profile or account**. Use **+ New profile** for an older number. A nickname such as Old phone is enough. Use separate batches for different profiles.
+3. Select one or more files from your computer and choose **Save files for review**. If you already copied them into a provider folder, use **Review folder files** instead. An identical file takes you back to the existing entry, even if renamed.
+4. In **Import history**, open each **Archived statement**. Check the date range and number of payments. Compare a payment you sent and one you received against the original. Check that the rupees, dates and reference numbers match.
+5. If the preview looks right, click **Import** with the displayed record count. Repeat for each file. Saving a file for review alone does not finish the import.
+
+### If the app cannot read a new layout
+
+Turn on **Adaptive document review**. If the app already knows the layout, inspect the preview. Otherwise choose **Discover with local Ollama** if the local AI is installed. Describe the layout if necessary, for example ?Money out means I paid someone.? Keep names and account details out of this box.
+
+Check the suggested fields and which sign means money left the account. A warning about reversed signs means the first suggestion disagreed with the statement totals. Verify it yourself before ticking the box. **Limited** means the app could not independently check everything. If you are unsure, leave the file in review. If correct, choose **Approve layout and import**. **Learned schemas** lists the layouts saved for future statements.
+
+If a file is rejected, check that you chose the right sheet and date format. Try a CSV or Excel export from the payment app if a PDF is unreadable. An error does not mean the payment has been lost from SBI.
+
+## 4. Compare with SBI
+
+1. Choose **SBI enrichment**. Check the displayed master file. Normally it is data/processed/sbi_master_transactions.xlsx. To use a different prepared master, upload it here.
+2. Under **UPI exports for this SBI account**, select one copy of each relevant statement. Prefer the imported entry with your profile name. Avoid selecting both the folder copy and the imported copy.
+3. Optionally enter the last four account digits. This helps only when the payment app identifies the account. Check your selection, tick the confirmation box and click **Compare transactions**.
+4. Expand **Inspect SBI ledger and linked evidence**. Open **Column guide** for definitions. Use **Filter columns** to narrow results by app or match status. **Clear filters** restores all rows. Filters do not change the saved report.
+
+| Match | What to do |
+|---|---|
+| Exact | The app linked a unique payment using strong reference evidence. Spot-check it. |
+| Probable or Ambiguous | Open **Review possible matches**. Compare the references and original statement. Choose **Verified observation** and **Confirm match** only when certain. Leave unresolved choices open. |
+| Confirmed | You approved the link. Use **Undo last confirmation** if necessary. |
+| Unmatched | The SBI payment remains in the report without added details. |
+
+For example, if two payments of INR 500 occurred on the same day, compare their reference numbers before linking them. A payment app entry with no SBI movement adds no money to the ledger. A payment processor name alone cannot tell you what you bought.
+
+## 5. Save and check the result
+
+**Compare transactions** gives you a preview. Take these steps to keep a report.
+
+1. For an optional local copy, tick **Also save a separate copy in data/processed (never overwrite)** before building. This option is available in the default local workspace.
+2. Click **Validate and build workbook** and then **Download enriched workbook** before leaving the screen. Find it in your browser downloads. Give it a dated name such as sbi_enriched_2026-12-30.xlsx.
+3. If the app says a report already exists, the old file is still there. Use the download button for the new one. Opening the old file will not show the latest changes.
+4. Open **Enriched Transactions** for all SBI rows. Compare the row count, debit and credit totals and closing balance in **Reconciliation Summary** against your master. Check **Validation Report** for balance gaps. Resolve differences before relying on the result. If you see only **Enriched Transactions** and **Overview**, open the newly downloaded report instead.
+
+Changes after a download require building and downloading another copy. When finished, return to PowerShell and press Ctrl+C.
+
+## What should I keep?
+
+- **data/processed** holds the SBI master and any separately saved SBI report. Keep your dated downloads too.
+- **data/statement_manager** holds original imports, standardized copies, learned layouts and saved decisions. Leave the long folder names alone. Open **Processed statements** after comparison to see which files were used.
+- **data/adaptive_demo** is for developer experiments with made-up payments. You do not need to open it or select anything from it.
+
+For a backup, close the app and copy the master, the whole statement_manager folder, original folder-only exports and saved reports to a private location. Keep financial workbooks and backups off shared drives. [Technical storage details](PHASE_2_1.md#storage-and-recovery)

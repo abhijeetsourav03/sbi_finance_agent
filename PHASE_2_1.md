@@ -1,0 +1,104 @@
+# Phase 2.1 technical record
+
+Snapshot through 820899d on feature/phase-2.1-transaction-categorization, 30 December 2026. The branch started at 815f31a on feature/phase-2-statement-extraction-v2 under the temporary v3 name. The 15 implementation commits below cover 43 changed files. Gmail and the legacy SBI pipeline already existed at the branch point.
+
+[Windows user guide](STATEMENT_MANAGER_GUIDE.md) | [README](README.md) | [Architecture](ARCHITECTURE.md) | [Data dictionary](DATA_DICTIONARY.md) | [Tasks](TASKS.md)
+
+## Implementation history
+
+Read this table chronologically. The storage section below describes current behavior.
+
+| Commit | Change |
+|---|---|
+| 6946844 | Added Streamlit uploads, provider and historical profile selection, original archive, validation, normalized observations and SQLite history. |
+| b3aeb75 | Separated Gmail SBI downloads from manual imports and retained manifest links. |
+| e94d153 | Added approved header layout reuse and optional local model suggestions for unknown labels. |
+| 9d4b11d | Added folder discovery and adapters for observed Paytm XLSX, PhonePe CSV, Google Pay activity HTML and Navi PDF formats. |
+| b305920 | Added rupee display, SBI matching, local review and reconciliation output. |
+| aab5c51 | Recognized reproducible spreadsheet precision artifacts and wrote exact numeric amount tokens. |
+| 04e82fe | Restricted the ledger and match review to SBI movements. Extra UPI rows remain source evidence. |
+| 75fbcea | Added column explanations, multi-column filters, search and ledger pagination. |
+| a36fc50 | Added local Qwen interpretation of masked PDF payment blocks and checks against printed sent and received totals. |
+| a1f1f0c | Recognized a known Google Pay PDF format directly and added an inline local model retry. |
+| e639ede | Reused verified payment workbooks by source digest. |
+| 1c3bbe0 | Moved document extracts under provider folders and cached folder-only tabular comparisons in SQLite. |
+| f113a20 | Added generic structural inspection, validated versioned plans, Python extraction, adaptive memory and normalized Excel for confirmed imports including CSV and XLSX. |
+| a15dc3c | Exposed adaptive preview, corrections, schema history, validation and downloads in Statement Manager. |
+| 820899d | Incorporated explicit statement titles into layout matching, tested signed interpretations against independent totals and added an unseen-provider experiment. |
+
+## Execution path
+
+The entry point is statement_manager.py. Modules below live in src/statement_manager. The app exposes Statement Manager, SBI enrichment and Learned schemas. Python performs financial calculations. Ollama is optional and runs on loopback.
+
+1. **Intake.** storage.py and inbox.py register originals using SHA-256. The same bytes under another filename in the same owner database resolve to the existing import, even if a different profile is selected. Folder discovery skips managed outputs. Gmail downloads in data/statement_manager/banks/sbi/gmail/ use data/manifest.json and do not automatically populate imports.
+2. **Inspection.** formats.py, providers.py, exports.py and pdf_layout.py handle tabular files and recognized provider exports. Generic input includes UTF-8 CSV, XLSX, simple HTML tables, flat JSON arrays and regular PDF grids. Limited local OCR needs English Tesseract data and a recoverable table. Dedicated BHIM and CRED layouts still need representative validation.
+3. **Discovery.** schema.py supports header suggestions. discovery.py describes header candidates, typed samples, summary positions and repeated rows. The structure fingerprint is separate from the file hash. The latest approved compatible plan is tried and validated before a new model request. The user can request local discovery or clarify the layout. The default model is qwen2.5-coder:3b, configurable via STATEMENT_MODEL. Treat labels and clarifications as sensitive. Prompts use structural samples and can include header text, titles and user input.
+4. **Execution.** Pydantic DocumentPlan and TablePlan constrain roles, currency, dates, sign conventions, status maps and literal transformations. extraction.py and normalize.py parse in Python. No generated code runs. Amounts are integer paise internally. Identifiers stay strings. Missing optional evidence stays absent. Adaptive checks include duplicate identifiers, dates, precision, row counts, totals and balances where present. Failed validation blocks import. Limited evidence requires inspection. Verification of sums cannot establish merchant purpose.
+5. **Approval.** workflow.py records preview and review results, rereads the source on approval, versions changed configurations and replaces active observations for the digest in a SQLite transaction. processed.py publishes the same normalized records to Excel. Prior outputs remain available. A schema correction requires a fresh comparison and report.
+6. **Enrichment.** review_ui.py loads the prepared SBI workbook and processed.collect gathers the selected UPI evidence. enrichment.py calculates the links. ledger_ui.py displays a filtered view. report.py builds and reads back the complete output ledger. Filters never remove rows from that export.
+
+## Storage and recovery
+
+Paths below assume the default local owner and project data directory. STATEMENT_ROOT changes the manager root. STATEMENT_OWNER selects a separate owner database. Short hashed folder names are identifiers, not encryption. Protect the files using local access controls.
+
+| Location | Contents and lifetime |
+|---|---|
+| data/processed/sbi_master_transactions.xlsx | Existing SBI input. Reads Master Transactions. An uploaded override applies to the comparison. Enrichment never rewrites the master. |
+| data/statement_manager/&lt;owner hash&gt;.sqlite3 | Persistent import history, normalized observations, templates, processing metrics, cached folder tables and human decisions. |
+| data/statement_manager/&lt;provider path&gt;/&lt;owner key&gt;/&lt;profile key&gt;/&lt;file hash&gt;/&lt;original name&gt; | Archived source bytes. Provider paths include upi/paytm, upi/google_pay, banks/sbi, banks/other and other. |
+| data/statement_manager/&lt;provider path&gt;/processed/&lt;owner key&gt;/&lt;profile key&gt;/ | Per-statement normalized workbooks. Look for Normalized payments, Extraction and, where supplied, Source fields. The app can download CSV separately. |
+| Streamlit session | The current comparison inputs and preview. Automatic matches are recomputed. SQLite does not maintain a separate final enriched ledger table. |
+| data/processed/sbi_enriched_transactions.xlsx | Optional local report. The default owner can request exclusive creation. An existing file prevents replacement. No automatic dated versions. |
+| Browser download location | Independent snapshot from Download enriched workbook. Save each revision with a distinct name. Later confirmations do not update existing Excel files. |
+| data/adaptive_demo/ | Isolated synthetic experiment workspaces. No production dependency. |
+
+**Folder comparison differs from import.** A folder-only CSV or XLSX can be compared from a SQLite cache without generating a workbook. PDF and HTML extraction can create provider workbooks during comparison. A confirmed import produces its own normalized workbook. A normalized payment workbook represents one source. The enriched report represents the entire selected SBI master.
+
+### SQLite tables
+
+| Table | Role |
+|---|---|
+| imports | Original digest, filename, provider, profile, current state, configuration, errors, date range and count |
+| source_rows, observations | Original row cells and active normalized payments with provenance |
+| layouts, document_schemas | Basic or provider templates and versioned adaptive plans by provider, profile, format and structure |
+| processing_runs | Proposal, review and processing history, version, metrics, validation statistics and output references |
+| folder_tables, processed_statements | Cached tabular payloads and verified workbook metadata including checksums |
+| match_events | Confirmation and undo events for the comparison scope |
+
+A comparison scope incorporates the SBI workbook bytes, selected source labels and digests, optional account suffix and relevant adaptive configurations within the owner workspace. Reselect the same inputs to recover decisions. Even resaving a workbook can change its bytes. If the selection changes, review the new comparison before exporting. Back up the entire manager directory while the app is closed, plus original folder sources, the SBI master, any override workbook and downloaded reports. Git excludes private data.
+
+## Matching and workbook checks
+
+SBI supplies every movement and amount. Python groups eligible UPI observations by date, amount in paise and direction. It excludes conflicting references, repeated identified observations, incompatible account suffixes and recognized held statuses or instruments. Missing status can still be eligible. Account filtering cannot identify unlabelled instruments. The implementation uses heuristics for other-bank, wallet, refund and reversal text.
+
+Automatic exact links require strong unique UPI reference evidence on both sides. Name, VPA and time can add supporting evidence. A unique remaining one-to-one candidate is probable. Competing candidates are ambiguous. A manual confirmation consumes one available observation. Only exact or confirmed links populate UPI detail columns. An unresolved row can still be exported with review required. Extra UPI observations never create SBI rows.
+
+| Report worksheet | Meaning |
+|---|---|
+| Enriched Transactions | Original SBI columns plus match status, evidence, review flag and linked UPI details including source identifiers |
+| Exact Matches | Automatically linked evidence |
+| Confirmed Matches | User-approved evidence |
+| Probable Matches | Unconfirmed one-to-one candidates |
+| Ambiguous Matches | Competing possibilities. Multiple rows may refer to one SBI transaction. |
+| Unmatched SBI Transactions | SBI rows with no remaining candidate |
+| Reconciliation Summary | SBI counts, match counts, derived opening balance, debits, credits and closing balance |
+| Validation Report | Preserved row count, source balance discontinuities and reproducible Excel precision corrections |
+
+Use Enriched Transactions for ledger totals. Adding the evidence tabs would double count payments. The opening balance is derived from the first row. Source balance gaps are reported and remain for review. An older workbook containing only Enriched Transactions and Overview predates this report format. Check the newly downloaded workbook if those are the only tabs you see.
+
+## Synthetic experiments and verification
+
+adaptive_experiment.py creates a fresh workspace per run under data/adaptive_demo. The original run uses temporary directories for shifted SBI and signed UPI fixtures. The run_orbit function uses orbit-prefixed directories and two fictional Orbit CSVs. Each workspace uses the synthetic owner and can contain CSV originals, SQLite files, learned configurations and normalized Excel workbooks. The default app reads data/statement_manager. Demo approvals do not train a model or populate a personal workspace. Leave demo files separate. The normal UI requires no demo run.
+
+The implementation milestone recorded 132 passing tests including the sign approval UI. The [baseline audit](ADAPTIVE_BASELINE.md) and [live Ollama results](ADAPTIVE_EXPERIMENT.md) distinguish mocked tests from measured calls. In the Orbit run the model reversed both signs. Python checked the opposite convention using the printed count and both totals. Two scripted approvals yielded four correct fixture rows across two files with one model call. The second file reused the configuration. This small sample does not establish accuracy for every provider.
+
+Run the following from the repository root for a synthetic regression check. The separate live experiment requires local Ollama and writes demo artifacts.
+
+~~~
+.\.venv\Scripts\python.exe -m pytest tests -q
+.\.venv\Scripts\python.exe -c "from adaptive_experiment import run_orbit; run_orbit()"
+~~~
+
+## Remaining boundaries
+
+The legacy SBI builder still has unresolved extractor dependencies. Generic SBI imports do not regenerate the master. This branch prepares evidence for later categorization. Personalized purpose rules, spending categories, a categorization review center and final analysis-ready publication remain future work. Android collection and AutoGen synchronization are outside this branch's extraction work.
