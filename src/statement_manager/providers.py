@@ -5,6 +5,7 @@ import re
 from .exports import timestamp
 from .formats import FormatError, Table
 from .normalize import normalize, paise
+from .pdf_layout import PaymentTables
 
 PAYTM = ["Date", "Time", "Transaction Details", "Other Transaction Details (UPI ID or A/c No)",
          "Your Account", "Amount", "UPI Ref No.", "Order ID", "Remarks", "Tags", "Comment"]
@@ -13,7 +14,7 @@ PHONEPE = ["Date", "Time", "Transaction Details", "Transaction ID", "UPI Referen
 GOOGLE = ["Event", "Timestamp", "Product details"]
 NAVI = ["Date", "Time", "Transaction Details", "Account", "Amount", "PDF page"]
 FIELDS = ["date", "amount", "direction", "narration", "source_record_id",
-          "upi_reference", "payment_method", "notes", "status", "upi_transaction_id"]
+          "upi_reference", "payment_method", "notes", "status", "upi_transaction_id", "counterparty"]
 
 
 @dataclass
@@ -99,6 +100,12 @@ def supplementary(provider: str, table: Table) -> bool:
 
 
 def recognize(provider: str, suffix: str, tables: dict[str, Table]) -> Export | None:
+    if isinstance(tables, PaymentTables):
+        sheet, rows = next(iter(tables.items()))
+        projected = [FIELDS]
+        for instant, amount, direction, text, ref, instrument, party, page in rows[1:]:
+            projected.append([instant, amount, direction, text, "", ref, instrument, "", "", "", party])
+        return Export(sheet, 0, projected, {}, 0)
     layout = LAYOUTS.get((provider, suffix))
     if not layout:
         return None

@@ -1,0 +1,123 @@
+"""Synthetic repeated-block statements, with no real data or live model calls."""
+from unittest.mock import patch
+
+import pymupdf
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from src.statement_manager.pdf_layout import ROLES, TABLE, HEADER, payment_workbook
+from src.statement_manager.providers import recognize
+from src.statement_manager.storage import Archive
+from src.statement_manager.formats import read_tables
+
+PLAN = {name: i for i, name in enumerate(ROLES)}
+
+
+def sample(total="10.09", extra="", party="Test Store", reorder=False):
+    with pymupdf.open() as doc:
+        for n in (1, 2):
+            page = doc.new_page()
+            lines = ["Transaction statement"]
+            if n == 1:
+                lines += ["Sent", "INR "+total, "Received", "INR 5"]
+            lines += [HEADER]
+            fields = ["01 Apr, 2026", "03:22 PM",
+                      ("Paid to " if n == 1 else "Received from ")+party,
+                      "UPI reference number: 00123456789"+str(n),
+                      ("Paid by " if n == 1 else "Paid to ")+"Example Bank 7890",
+                      "INR 10.09" if n == 1 else "INR 5"]
+            if reorder:
+                fields[0], fields[1] = fields[1], fields[0]
+            lines.extend(fields)
+            if extra:
+                lines.append(extra)
+            lines.append(f"Page {n} of 2")
+            for i, text in enumerate(lines):
+                page.insert_text((30, 32+32*i), text)
+        return doc.tobytes()
+
+
+@patch("src.statement_manager.pdf_layout.local_json", return_value=PLAN)
+def test_approval_and_reuse(ask, tmp_path):
+    store = Archive(tmp_path, "local")
+    def receive(profile, party):
+        return store.receive("Google Pay", profile, "sample.pdf", sample(party=party))[0]
+    digest = receive("Primary", "Test Store")
+    with pytest.raises(ValueError, match="Qwen"):
+        store.inspect(digest)
+    ask.assert_not_called()
+    tables = store.inspect(digest, ask_pdf=True)
+    prompt = ask.call_args.args[0]
+    assert all(v not in prompt for v in ("Test Store", "7890", "10.09", "001234567891", "2026"))
+    assert tables[TABLE][2][-1] == "2"
+    assert not store.payment_plans(store.item(digest))
+    config = recognize("Google Pay", ".pdf", tables).config()
+    assert store.save(digest, config, proposal=tables) == 2
+    debit, credit = store.records(digest)
+    assert debit["amount_paise"] == 1009 and debit["direction"] == "debit"
+    assert credit["counterparty"] == "Test Store" and credit["direction"] == "credit"
+    assert credit["upi_reference"] == "001234567892" and credit["status"] is None
+    assert credit["transaction_time"] == "15:22:00"
+    assert not store.inspect(receive("Primary", "Another shop")).learned
+    with pytest.raises(ValueError, match="Qwen"):
+        store.inspect(receive("Earlier", "Third shop"))
+    ask.assert_called_once()
+
+
+@pytest.mark.parametrize("kwargs,plan", [
+    ({"total": "10.08"}, PLAN), ({"extra": "unexpected text"}, PLAN),
+    ({}, dict(PLAN, time=True)), ({}, dict(PLAN, amount=0)),
+    ({}, dict(PLAN, time=0, date=1)), ({}, {"code": "untrusted"})])
+def test_bad_proposals_and_incomplete_data(kwargs, plan):
+    with patch("src.statement_manager.pdf_layout.local_json", return_value=plan):
+        with pytest.raises(ValueError):
+            read_tables("Google Pay", "test.pdf", sample(**kwargs), ask_pdf=True)
+
+
+def test_reordered_layout():
+    with patch("src.statement_manager.pdf_layout.local_json", return_value=dict(PLAN, time=0, date=1)):
+        tables = read_tables("Google Pay", "test.pdf", sample(reorder=True), ask_pdf=True)
+    assert tables[TABLE][1][0] == "2026-04-01T15:22:00"
+
+
+def test_pdf_preview(monkeypatch, tmp_path):
+    monkeypatch.setenv("STATEMENT_ROOT", str(tmp_path))
+    monkeypatch.setenv("STATEMENT_OWNER", "local")
+    with patch("src.statement_manager.pdf_layout.local_json", return_value=PLAN) as ask:
+        app = AppTest.from_file("../statement_manager.py", default_timeout=20).run()
+        app.selectbox(key="provider").set_value("Google Pay").run()
+        app.file_uploader[0].upload("example.pdf", sample(), "application/pdf")
+        app.button[0].click().run()
+        ask.assert_not_called()
+        assert not app.error and not app.exception
+        next(b for b in app.button if "Preview PDF" in b.label).click().run()
+        assert not app.exception and not app.error
+        next(b for b in app.button if b.label == "Import 2 records").click().run()
+        assert not app.exception and not app.error
+        assert Archive(tmp_path, "local").history()[0]["n"] == 2
+        ask.assert_called_once()
+
+
+def test_export_preserves_literal_text():
+    from io import BytesIO
+    from openpyxl import load_workbook
+    with patch("src.statement_manager.pdf_layout.local_json", return_value=PLAN):
+        tables = read_tables("Google Pay", "test.pdf", sample(party="=1+1"), ask_pdf=True)
+    sheet = load_workbook(BytesIO(payment_workbook(tables))).active
+    assert sheet["G2"].data_type == "s" and sheet["G2"].value == "=1+1"
+    assert sheet["E2"].value == "001234567891" and sheet["B2"].data_type == "n"
+    assert sheet.max_row == 3
+
+
+def test_folder_comparison_uses_one_call_for_same_layout(tmp_path):
+    from src.statement_manager.review_ui import collect, sources
+    archive = Archive(tmp_path, "local")
+    for name in ("first", "second"):
+        (tmp_path / "upi/google_pay" / (name+".pdf")).write_bytes(sample(party=name))
+    files = sources(archive, [])
+    with patch("src.statement_manager.pdf_layout.local_json", return_value=PLAN) as ask:
+        with pytest.raises(ValueError, match="Qwen"):
+            collect(archive, files)
+        assert len(collect(archive, files, ask_pdf=True)) == 4
+        ask.assert_called_once()
+    assert archive.history() == []

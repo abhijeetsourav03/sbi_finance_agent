@@ -18,6 +18,14 @@ After **Compare transactions**, expand **Inspect SBI ledger and linked evidence*
 
 For example, choose **Debit** under Direction and **PhonePe** under UPI app, then enter a minimum amount in rupees. The date and amount limits are inclusive. Search and sorting apply across all pages. Debit and credit totals reflect the filtered view. Each balance remains the original SBI balance. **Clear filters** restores the full view. The workbook always includes all SBI rows.
 
+### Google Pay statement PDFs
+
+Select Google Pay and the payment profile, then upload a text PDF or use **Review folder files**. For a new repeated payment layout, click **Preview PDF with local Qwen**. Run Ollama locally with qwen2.5-coder:3b available. Only masked field types and positions are sent to the loopback model. Review the table, page numbers and column positions. **Download extracted payments** exports a separate Excel table. **Import** approves the layout for the selected owner, provider and profile. Matching subsequent PDFs reuse it without asking Qwen again.
+
+For one-off comparisons select the folder PDF in SBI enrichment and allow local Qwen. This does not save a template. Select the imported copy instead to use the approved records.
+
+Supported payment blocks have a Date & time / Transaction details / Amount header, date, time, activity, reference, instrument and INR amount, plus printed Sent and Received totals. Python checks both totals and each row before import. Scans, encrypted PDFs, missing summaries and different payment structures need a supported export or further adapter work.
+
 ### Startup and import
 
 From the repository root, start the manager with the existing local Python environment.

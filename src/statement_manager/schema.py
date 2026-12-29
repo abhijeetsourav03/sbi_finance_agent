@@ -67,16 +67,8 @@ def propose(headers: list[str], mapping: dict, selected: list[str]) -> dict[str,
               "Return a JSON object with field names as keys and integer column IDs as values. "
               "Skip uncertain matches. Never reuse an ID. Return {} if unsure.\n"
               + json.dumps({"fields": fields, "labels": labels}))
-    body = json.dumps({"model": "qwen2.5-coder:3b", "prompt": prompt, "stream": False,
-                       "format": "json", "options": {"temperature": 0, "num_predict": 256}})
-    connection = HTTPConnection("127.0.0.1", 11434, timeout=60)
     try:
-        connection.request("POST", "/api/generate", body, {"Content-Type": "application/json"})
-        response = connection.getresponse()
-        if response.status != 200:
-            raise ValueError
-        reply = json.loads(response.read(65536))
-        result = json.loads(reply["response"])
+        result = local_json(prompt)
         if not isinstance(result, dict) or any(
             k not in fields or type(v) is not int or str(v) not in labels for k, v in result.items()
         ) or len(set(result.values())) != len(result):
@@ -86,5 +78,21 @@ def propose(headers: list[str], mapping: dict, selected: list[str]) -> dict[str,
         return result
     except (OSError, HTTPException, KeyError, TypeError, ValueError, RecursionError):
         raise ValueError("No usable local suggestion. Check Ollama or map the columns manually.") from None
+
+
+def local_json(prompt, output_format="json"):
+    """One request to the local model with no redirects or remote fallback."""
+    body = json.dumps({"model": "qwen2.5-coder:3b", "prompt": prompt, "stream": False,
+                       "format": output_format, "options": {"temperature": 0, "num_predict": 256}})
+    connection = HTTPConnection("127.0.0.1", 11434, timeout=60)
+    try:
+        connection.request("POST", "/api/generate", body, {"Content-Type": "application/json"})
+        response = connection.getresponse()
+        if response.status != 200:
+            raise ValueError
+        reply = json.loads(response.read(65536))
+        return json.loads(reply["response"])
+    except (OSError, HTTPException, KeyError, TypeError, ValueError, RecursionError):
+        raise ValueError("Check local Ollama and qwen2.5-coder:3b. No usable response.") from None
     finally:
         connection.close()

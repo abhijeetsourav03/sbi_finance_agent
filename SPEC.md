@@ -19,3 +19,7 @@ For the local workspace, discover provider files including nested export folders
 ## SBI enrichment and review
 
 Enrichment is explicitly initiated after intake. Preserve every SBI movement and never add observations to its totals. Require equal date, exact amount and direction before considering references. Only SBI rows can initiate match review. Ignore extra, duplicate, conflicting and non-final UPI records during enrichment. Preserve the originals at intake. Only linked details can inform categorization. Present money in rupees while retaining exact arithmetic.
+
+## Repeated payment PDFs
+
+Allow explicit local schema assistance for repeated payment PDFs. Supply only masked field types. Reject incomplete blocks, invalid positions, conflicting directions and unbalanced totals. Reuse a template only after approval. Keep the SBI ledger authoritative.

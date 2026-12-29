@@ -34,3 +34,7 @@ For unfamiliar layouts only, a user action can send up to 16 selected, filtered 
 The separate SBI enrichment workspace reads the master and selected archived observations or preview-only folder exports. The matcher indexes by date then exact amount and direction. A unique shared 12-digit reference with UPI context can link automatically. Competing candidates stay open. VPA, merchant, counterparty and time are supporting evidence. Missing status remains unknown. Checks for other instruments and accounts are partial. The user verifies the file selection.
 
 The report writer builds a new workbook, checks one-to-one links and rereads original SBI columns, including every debit, credit and balance. Only SBI rows contribute to totals. No AI calls or changes to Gmail, AutoGen or the legacy builder.
+
+## Repeated payment PDFs
+
+The repeated-block PDF reader stores source page numbers and builds a masked sequence of field types. On request local Qwen proposes a permutation of six allowed positions. Python validates the permutation, parses source text, checks direction against the instrument and reconciles integer paise to both printed totals. Model output never supplies financial values. Archive approval stores positions under a versioned signature scoped to owner, provider, profile and PDF extension. A direct folder comparison is ephemeral.

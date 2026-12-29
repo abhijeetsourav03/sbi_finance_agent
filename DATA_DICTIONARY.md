@@ -27,3 +27,7 @@ Paytm uses explicit signs and preserves the supplied UPI reference. PhonePe supp
 Normalized displays use rupees with two decimals. Storage retains amount_paise as an integer. Original previews and source units remain unchanged. The enriched ledger preserves SBI column values and order, appending Match, Evidence, Review required and UPI fields. Match values are Exact, Confirmed, Probable, Ambiguous and Unmatched. Only Exact and Confirmed carry linked source data. Review required indicates open candidate links. The main sheet omits redundant UPI amount, date and direction columns. Enriched SBI transactions counts exact and confirmed links. Unmatched refers only to SBI rows. UPI-only records have no report sheets or review tasks.
 
 The owner database records match_events in event order. Scope binds the bank workbook hash, source labels and hashes and optional account suffix. A null observation ID undoes a confirmation.
+
+## Repeated payment PDFs
+
+The UPI payment blocks table retains the timestamp, amount in INR, direction, original activity, UPI reference as text, instrument, counterparty and one-based PDF page. Status and merchant remain unknown unless separately supplied. Source row numbers count logical rows in this table including its header.

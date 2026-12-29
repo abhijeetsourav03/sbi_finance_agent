@@ -10,6 +10,7 @@ import sqlite3
 from .formats import READERS, read_tables
 from .normalize import normalize
 from .providers import recognize, supplementary
+from .pdf_layout import LayoutRequired
 from .schema import fingerprint, names_for
 
 ROOT = Path(__file__).resolve().parents[2] / "data" / "statement_manager"
@@ -140,26 +141,38 @@ class Archive:
                 raise ValueError("Unknown file in this workspace.")
             return dict(row)
 
-    def inspect(self, digest: str) -> dict:
+    def payment_plans(self, item):
+        return {sig: layout["positions"] for sig, layout in self.layouts(item).items()
+                if sig.startswith("payments-v1-")}
+
+    def inspect(self, digest: str, *, ask_pdf=False, proposal=None) -> dict:
         item = self.item(digest)
         try:
             data = self.path(item).read_bytes()
             if sha256(data).hexdigest() != digest:
                 raise ValueError("Archive checksum mismatch.")
-            tables = read_tables(item["provider"], item["filename"], data)
+            plans = self.payment_plans(item) if item["filename"].lower().endswith(".pdf") else {}
+            if proposal is not None:
+                plans[proposal.signature] = proposal.mapping
+            tables = read_tables(item["provider"], item["filename"], data, plans=plans, ask_pdf=ask_pdf)
             export = recognize(item["provider"], Path(item["filename"]).suffix.lower(), tables)
         except (OSError, ValueError) as exc:
             message = "Cannot open archived file." if isinstance(exc, OSError) else str(exc)
+            state = "Needs layout approval" if isinstance(exc, LayoutRequired) else "Read error"
             with self.connect() as db:
-                db.execute("""UPDATE imports SET state='Read error',errors=?
-                              WHERE digest=? AND state!='Imported'""", (message, digest))
+                db.execute("""UPDATE imports SET state=?,errors=?
+                              WHERE digest=? AND state!='Imported'""", (state, message, digest))
+            if isinstance(exc, LayoutRequired):
+                raise
             raise ValueError(message) from None
         with self.connect() as db:
             state = "Ready for review" if export else "Awaiting mapping"
+            if getattr(tables, "learned", False):
+                state = "Needs layout approval"
             if any(supplementary(item["provider"], t) for t in tables.values()):
                 state = "Supporting file"
             db.execute("""UPDATE imports SET schema_info=?,state=?,errors=NULL
-                          WHERE digest=? AND state IN ('Awaiting mapping','Read error')""",
+                          WHERE digest=? AND state IN ('Awaiting mapping','Read error','Needs layout approval')""",
                        (json.dumps({k: v[0] if v else [] for k, v in tables.items()}), state, digest))
         return tables
 
@@ -206,8 +219,8 @@ class Archive:
         db.execute("""INSERT INTO layouts(provider,profile,suffix,signature,version,config,approved_from)
                       VALUES(?,?,?,?,?,?,?)""", (*scope, version, template, item["digest"]))
 
-    def save(self, digest: str, config: dict, *, remember: bool = False) -> int:
-        tables = self.inspect(digest)
+    def save(self, digest: str, config: dict, *, remember: bool = False, proposal=None) -> int:
+        tables = self.inspect(digest, proposal=proposal)
         rows = tables[config["sheet"]]
         records, errors = self.preview(digest, tables, config)
         if not records and not errors:
@@ -222,6 +235,12 @@ class Archive:
                 db.execute("UPDATE imports SET state='Validation failed',errors=? WHERE digest=?",
                            (json.dumps(errors), digest))
                 return 0
+            if proposal is not None:
+                item = db.execute("SELECT * FROM imports WHERE digest=?", (digest,)).fetchone()
+                db.execute("""INSERT OR IGNORE INTO layouts
+                           (provider,profile,suffix,signature,version,config,approved_from)
+                           VALUES(?,?,?,?,1,?,?)""",
+                           (*self._scope(item), tables.signature, json.dumps({"positions": tables.mapping}), digest))
             if remember:
                 item = db.execute("SELECT * FROM imports WHERE digest=?", (digest,)).fetchone()
                 self._remember(db, dict(item), rows[config["header"]], config)

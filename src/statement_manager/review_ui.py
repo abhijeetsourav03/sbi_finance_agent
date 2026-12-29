@@ -7,6 +7,7 @@ import streamlit as st
 from .enrichment import master, reconcile, rupees, money
 from .formats import read_tables
 from .inbox import candidates
+from .pdf_layout import PaymentTables
 from .providers import recognize
 from .ledger_ui import render_ledger
 from .report import workbook
@@ -25,8 +26,8 @@ def sources(archive, history):
     return files
 
 
-def collect(archive, selected):
-    records, seen = [], set()
+def collect(archive, selected, *, ask_pdf=False):
+    records, seen, plans = [], set(), {}
     for label, origin in selected.items():
         if isinstance(origin, str):
             digest = origin
@@ -40,7 +41,11 @@ def collect(archive, selected):
                 raise ValueError("File exceeds 20 MB.")
             data = path.read_bytes()
             digest = sha256(data).hexdigest()
-            export = recognize(provider, path.suffix.lower(), read_tables(provider, path.name, data))
+            batch = plans.setdefault(provider, {})
+            tables = read_tables(provider, path.name, data, plans=batch, ask_pdf=ask_pdf)
+            if isinstance(tables, PaymentTables):
+                batch[tables.signature] = tables.mapping
+            export = recognize(provider, path.suffix.lower(), tables)
             if not export:
                 raise ValueError(f"Use Statement Manager to check this layout or remove supplementary files. {label}")
             preview, errors = export.preview(dict(filename=path.name, sha256=digest,
@@ -66,12 +71,16 @@ def render(archive, history, show_rows):
     if not upload and local:
         st.text(str(path))
     names = st.multiselect("UPI exports for this SBI account", list(files))
+    pdf_files = [n for n in names if n.startswith("Folder / ") and n.lower().endswith(".pdf")]
+    ask_pdf = bool(pdf_files) and st.checkbox(
+        "Allow local Qwen to map masked payment blocks for this comparison",
+        help="For a reusable layout, preview and approve the file in Statement Manager instead.")
     account = st.text_input("SBI account last four digits (optional)", max_chars=4)
     if account and (not account.isascii() or not account.isdigit() or len(account) != 4):
         st.warning("Enter exactly four digits.")
         return
     allowed = st.checkbox("I checked the selected sources for this SBI account and understand that only SBI movements enter the ledger.")
-    selection = ("sbi-only", archive.owner, upload.file_id if upload else None, names, allowed, account)
+    selection = ("sbi-only", archive.owner, upload.file_id if upload else None, names, allowed, account, ask_pdf)
     state = st.session_state
     if state.get("selection") != selection:
         state.pop("run_data", None)
@@ -81,7 +90,7 @@ def render(archive, history, show_rows):
         try:
             data = upload.getvalue() if upload else path.read_bytes()
             bank = master(data)
-            records = collect(archive, {name: files[name] for name in names})
+            records = collect(archive, {name: files[name] for name in names}, ask_pdf=ask_pdf)
             scope = sha256(data)
             scope.update(repr((account, sorted(names), sorted({o["sha256"] for o in records}))).encode())
             state.run_data = bank, records, scope.hexdigest()

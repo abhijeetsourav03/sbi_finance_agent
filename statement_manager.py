@@ -9,6 +9,7 @@ import streamlit as st
 from src.statement_manager.enrichment import display
 from src.statement_manager.review_ui import render
 from src.statement_manager.inbox import candidates, receive_local
+from src.statement_manager.pdf_layout import LayoutRequired, PaymentTables, payment_workbook
 from src.statement_manager.providers import recognize, supplementary
 from src.statement_manager.normalize import ALIASES
 from src.statement_manager.schema import defaults_for, detect_header, fingerprint, propose, unresolved
@@ -51,6 +52,8 @@ def upload(archive: Archive, provider: str, profile: str) -> None:
             added.append(digest)
             archive.inspect(digest)
             st.success("Original saved. Confirm the mapping below.")
+        except LayoutRequired:
+            st.info("File archived. Preview the layout below.")
         except ValueError as exc:
             st.error(str(exc))
         except (sqlite3.Error, OSError):
@@ -90,10 +93,12 @@ def folder_inbox(archive: Archive, provider: str, profile: str) -> None:
             if not new:
                 st.info("Already archived. No duplicate created.")
                 st.text(f"Original destination: {item['provider']} / {item['profile']}")
-            else:
+            opened.append(digest)
+            if new:
                 archive.inspect(digest)
                 st.success("Ready for preview.")
-            opened.append(digest)
+        except LayoutRequired:
+            st.info("File archived. Preview the layout below.")
         except ValueError as exc:
             st.error(str(exc))
         except (OSError, sqlite3.Error):
@@ -186,8 +191,20 @@ def review(archive: Archive, item: dict) -> None:
         with st.expander("Last saved validation report"):
             st.json(json.loads(item["errors"]))
             st.json(json.loads(item["config"]))
-    if item["state"] == "Read error":
-        st.error(item["errors"])
+    needs_layout = item["state"] == "Needs layout approval"
+    if item["state"] == "Read error" or (needs_layout and st.session_state.get("active_digest") != digest):
+        if item["filename"].lower().endswith(".pdf"):
+            st.info("For repeated payment blocks, local Qwen can suggest a layout from masked field types. "
+                    "No names, amounts or references go to the model. Review before importing.")
+            if st.button("Preview PDF with local Qwen", key="pdf-"+digest):
+                with st.spinner("Checking PDF layout and payment totals"):
+                    st.session_state.tables = archive.inspect(digest, ask_pdf=True)
+                    st.session_state.active_digest = digest
+                st.rerun()
+        if needs_layout:
+            return
+        if item["errors"]:
+            st.error(item["errors"])
         if not st.button("Retry file"):
             return
     if st.session_state.get("active_digest") != digest:
@@ -198,8 +215,18 @@ def review(archive: Archive, item: dict) -> None:
     if export:
         st.subheader("Provider preview")
         st.text(f"{item['provider']} / {export.sheet}")
-        st.caption("Detected locally. No AI call. Payment status is reported by the source. "
-                   "Counts include any failed and pending attempts. No bank reconciliation yet.")
+        proposal = tables if isinstance(tables, PaymentTables) else None
+        if proposal is not None:
+            st.success("Sent and received totals agree with the PDF.")
+            st.caption("Local Qwen proposed these positions. Import approves the layout for this profile."
+                       if proposal.learned else "Using an approved layout. No model call.")
+            with st.expander("PDF column positions and extracted table"):
+                st.json({key: i+1 for key, i in proposal.mapping.items()})
+                st.dataframe([dict(zip(tables[export.sheet][0], row)) for row in tables[export.sheet][1:]],
+                             hide_index=True, alt="Extracted payments with original PDF page numbers")
+        else:
+            st.caption("Detected locally. No AI call. Payment status is reported by the source. "
+                       "Counts include any failed and pending attempts. No bank reconciliation yet.")
         if len(tables) > 1:
             st.info("Only the matching transaction sheet is used. The original workbook retains all sheets.")
         config = export.config()
@@ -223,8 +250,11 @@ def review(archive: Archive, item: dict) -> None:
         days = [r.transaction_date for r in records]
         st.caption(f"{len(records)} observations from {min(days)} to {max(days)}")
         show_rows([r.model_dump(mode="json") for r in records], digest + ":provider")
+        if proposal is not None:
+            st.download_button("Download extracted payments", payment_workbook(proposal),
+                               "extracted_payments.xlsx", on_click="ignore")
         if st.button(f"Import {len(records)} records", type="primary", key="save-" + digest):
-            archive.save(digest, config)
+            archive.save(digest, config, proposal=proposal)
             st.session_state.pop("tables", None)
             st.session_state.pop("active_digest", None)
             st.rerun()

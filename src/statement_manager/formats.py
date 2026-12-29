@@ -134,7 +134,7 @@ READERS: dict[str, Reader] = {".csv": csv_tables, ".xlsx": excel_tables, ".pdf":
 ADAPTERS: dict[tuple[str, str], Reader] = {}
 
 
-def read_tables(provider: str, filename: str, data: bytes) -> dict[str, Table]:
+def read_tables(provider: str, filename: str, data: bytes, *, plans=None, ask_pdf=False) -> dict[str, Table]:
     suffix = Path(filename).suffix.lower()
     from .exports import google_activity, navi_pdf
 
@@ -145,6 +145,11 @@ def read_tables(provider: str, filename: str, data: bytes) -> dict[str, Table]:
     if reader is None:
         raise FormatError("Unsupported provider or format.")
     try:
+        if suffix == ".pdf" and reader is pdf_tables:
+            from .pdf_layout import payment_tables
+            tables = payment_tables(data, plans, ask_pdf)
+            if tables is not None:
+                return tables
         tables = reader(data)
     except (UnicodeError, csv.Error) as exc:
         raise FormatError("Use UTF-8 CSV and check delimiters and quoting.") from exc
