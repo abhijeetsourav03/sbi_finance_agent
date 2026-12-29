@@ -66,5 +66,39 @@ def run():
         raise SystemExit("No live reuse verified.")
 
 
+def run_orbit():
+    """Unseen provider, unequal signed totals, no manual field overrides."""
+    from uuid import uuid4
+    root = Path("data/adaptive_demo") / ("orbit-" + uuid4().hex[:8])
+    root.mkdir(parents=True)
+    store = Archive(root, "synthetic")
+    model = os.getenv("STATEMENT_MODEL", "qwen2.5-coder:3b")
+    print(root, flush=True)
+    for month, debit, credit, ref1, ref2 in [
+        ("03", "38.40", "11.05", "001122334455", "005566778899"),
+        ("04", "42.07", "14.02", "003344556677", "007788990011"),
+    ]:
+        text = ("Orbit UPI statement\nBooked on,Account delta INR,Transfer reference\n"
+                f"2026-{month}-24,-{debit},{ref1}\n2026-{month}-25,+{credit},{ref2}\n"
+                f"Transaction count,2\nTotal debit,{debit}\nTotal credit,{credit}\n")
+        digest, new = store.receive("Other", "demo", f"orbit-{month}.csv", text.encode())
+        first = month == "03"
+        assert new
+        proposal = propose(store, digest, model=model, allow_ai=first)
+        assert proposal
+        plan, result, usage = proposal
+        print(plan.model_dump_json(), usage, result.stats(), flush=True)
+        assert usage["calls"] == int(first) and usage["reused"] == (not first)
+        assert plan.provider == "Orbit" and plan.document_type == "upi_statement"
+        assert result.complete
+        rows = [(r.transaction_date.isoformat(), r.direction, r.amount_paise,
+                 r.bank_reference or r.upi_reference) for r in result.records]
+        assert rows == [(f"2026-{month}-24", "debit", int(debit.replace(".", "")), ref1),
+                        (f"2026-{month}-25", "credit", int(credit.replace(".", "")), ref2)]
+        path = approve(store, digest, plan)
+        assert _decode(path.read_bytes(), store.item(digest)) == store.records(digest)
+        print("Verified", path, flush=True)
+
+
 if __name__ == "__main__":
     run()

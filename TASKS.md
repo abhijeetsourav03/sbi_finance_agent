@@ -50,3 +50,9 @@ Completed provider-local PDF/HTML extraction and SQLite reuse for CSV/XLSX. Regr
 Completed the first iteration with a baseline, provider-independent structural inspection, local proposals, typed execution, approval and reuse, revisioned outputs and Statement Manager review. The mandatory imported-workbook requirement supersedes the earlier CSV/XLSX export policy. See ADAPTIVE_EXPERIMENT.md for live results and limitations. No changes to Android, Gmail, legacy SBI master generation or AutoGen.
 
 Remaining limits include complex scans, free-form PDF boundaries, unsupported summaries and noisy model interpretation. Scanned document support has only simulated coverage. Categorization is a later milestone.
+
+## Adaptive extraction follow-up
+
+- [x] Audit unfamiliar Orbit CSV discovery, constrain title-based reuse and validate alternate signed interpretations against independent totals.
+- [x] Exercise local discovery, saved layout reuse, SQLite and workbook agreement, and Streamlit sign confirmation. See ADAPTIVE_EXPERIMENT.md.
+- [ ] Validate further real-world layouts with local review. Legacy SBI generation remains separate. Categorization is outside this milestone.

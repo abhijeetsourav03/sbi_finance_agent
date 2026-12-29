@@ -112,7 +112,7 @@ def adaptive(archive, item, tables, show_rows, *, revision=False):
                           key=key+"-model")
     clarification = st.text_input("Clarify the format or payment conventions",key=key+"-hint",max_chars=500,
                                   placeholder="For example, negative amounts are debits and dates are day first.")
-    st.caption("Only worksheet labels, candidate headers, masked sample types and your clarification go to localhost. "
+    st.caption("Only structural details, provider titles, worksheet labels, candidate headers, masked sample types and your clarification go to localhost. "
                "Check the layout above and omit private values from clarifications.")
     if st.button("Discover with local Ollama",key=key+"-ask"):
         state[key] = None
@@ -142,6 +142,10 @@ def adaptive(archive, item, tables, show_rows, *, revision=False):
     st.caption(f'Approved layout reused: {metrics["reused"]} / Model calls: {metrics["calls"]} / '
                f'Elapsed: {metrics.get("elapsed_ms",0)} ms')
     st.text(f"Document type {plan.document_type} / Suggested provider {plan.provider}")
+    if metrics.get("original_direction"):
+        st.warning("The model's sign convention disagreed with both printed totals. "
+                   "The opposite convention matched the count and both totals. "
+                   "Check the proposed signs against the original before approval.")
     if plan.ambiguities:
         st.warning("Resolve these questions and clear the ambiguities list in the corrected plan.")
         for warning in plan.ambiguities:

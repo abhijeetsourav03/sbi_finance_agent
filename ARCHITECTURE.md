@@ -52,3 +52,9 @@ extraction.py resolves tables in source order. Header indices define section sta
 workflow.py re-reads immutable bytes at approval. It commits schema versions, positional source keys, active observations, workbook registration and import audit together. On reprocessing the previous active rows are replaced transactionally. The published files use separate content-based paths. Only an explicitly approved configuration is reusable. The legacy provider adapters keep their separate fast path. Recognition is limited to structures the underlying readers expose.
 
 Adaptive discovery and the older UI suggestion actions record loopback usage when invoked through Statement Manager. Folder-only operations are separate from import metrics. Raw prompts, model responses and private fixture contents do not belong in diagnostics.
+
+## Discovery safeguards
+
+Inspection recognizes short standalone provider titles ending in UPI statement or bank statement within the first ten pre-header rows. A unique title constrains discovery under Other. Title-bearing layouts have distinct fingerprints and may require fresh approval. Existing versions are retained. The title is an untrusted hint.
+
+For fresh discovery without clarification, workflow tests an opposite signed interpretation only for one table on one sheet with both directions present and exactly two directional summary mismatches. The extraction engine reruns every check. Limited evidence, including OCR or equal directional totals, cannot justify the change. The preview shows a warning. Approval still revalidates the selected plan.

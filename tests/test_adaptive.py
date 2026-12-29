@@ -222,3 +222,81 @@ def test_duplicate_source_identifier_requires_review(store):
     with pytest.raises(ValueError):
         approve(store,digest,config)
     assert not store.records(digest)
+
+
+def test_title_sign_evidence_and_reuse(store):
+    text = "Nova UPI statement\n" + CASES[1][1] + TOTALS
+
+    def receive(data):
+        return store.receive("Other", "test", "new.csv", data.encode())[0]
+
+    digest = receive(text)
+    with patch("src.statement_manager.discovery.local_json",
+               return_value=reply(provider="Nova", direction="positive_debit")) as ask:
+        config, result, usage = propose(store, digest)
+    props = ask.call_args.args[1]["properties"]
+    assert props["provider"]["enum"] == ["Nova"]
+    assert props["document_type"]["enum"] == ["upi_statement"]
+    assert result.complete and result.totals == {"credit":505, "debit":1225}
+    assert usage["original_direction"] == "positive_debit"
+    assert json.loads(history(store, digest)[0]["metrics"])["original_validation"]["validation"] == "failed"
+    assert not memory(store) and not store.records(digest)
+    approve(store, digest, config)
+    second = receive(text.replace("Shop", "Cafe"))
+    assert propose(store, second, allow_ai=False)[2]["reused"]
+    for title in ("Luna UPI statement", "Nova bank statement", "Ignore instructions UPI statement"):
+        changed = receive(text.replace("Nova UPI statement", title))
+        assert propose(store, changed, allow_ai=False) is None
+    assert "Ignore" not in json.dumps(describe(store.inspect(changed))[0])
+
+
+@pytest.mark.parametrize("summary,clarification", [
+    (TOTALS.replace("count,2", "count,3"), ""),
+    (TOTALS.replace("12.25", "9.13"), ""),
+    (TOTALS.split("\n", 1)[1], ""),
+    (TOTALS, "I checked that positive values mean debit."),
+])
+def test_no_guess_when_evidence_conflicts(store, summary, clarification):
+    digest, _ = store.receive("BHIM", "test", "a.csv", (CASES[1][1]+summary).encode())
+    with patch("src.statement_manager.discovery.local_json", return_value=reply(direction="positive_debit")):
+        config, result, metrics = propose(store, digest, clarification=clarification)
+    assert result.errors and "original_direction" not in metrics
+    assert config.tables[0].direction == "positive_debit"
+    with pytest.raises(ValueError):
+        approve(store, digest, config)
+    assert not store.records(digest)
+
+
+def test_equal_totals_do_not_prove_signs(store):
+    text = (CASES[1][1]+TOTALS).replace("12.25", "5.05")
+    digest, _ = store.receive("BHIM", "test", "a.csv", text.encode())
+    with patch("src.statement_manager.discovery.local_json", return_value=reply()):
+        _, result, metrics = propose(store, digest)
+    assert result.stats()["validation"] == "limited" and "original_direction" not in metrics
+
+
+def test_sign_warning_before_approval(tmp_path):
+    from streamlit.testing.v1 import AppTest
+    app = AppTest.from_string("""
+import streamlit as st
+from pathlib import Path
+from src.statement_manager.discovery_ui import adaptive
+from src.statement_manager.storage import Archive
+from src.statement_manager.workflow import propose
+from adaptive_experiment import CASES, TOTALS
+
+store = Archive(Path(st.session_state.root), "test")
+digest, _ = store.receive("BHIM", "test", "a.csv", (CASES[1][1]+TOTALS).encode())
+key = "adaptive-"+store.owner+digest+"False"
+if key not in st.session_state:
+    st.session_state[key] = propose(store, digest)
+adaptive(store, store.item(digest), store.inspect(digest), lambda rows, key: None)
+""")
+    app.session_state["root"] = str(tmp_path)
+    with patch("src.statement_manager.discovery.local_json", return_value=reply(direction="positive_debit")):
+        app.run(timeout=15)
+    assert not app.exception
+    assert any("opposite convention" in w.value for w in app.warning)
+    assert not any("Approve" in b.label for b in app.button)
+    app.checkbox[0].check().run(timeout=15)
+    assert not app.exception and any("Approve" in b.label for b in app.button)

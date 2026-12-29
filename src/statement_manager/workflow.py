@@ -30,6 +30,24 @@ def history(archive, digest):
             ORDER BY id DESC""", (digest,))]
 
 
+def checked_sign_alternative(item, tables, plan, result):
+    """Only suggest the opposite sign convention with independent, conclusive evidence."""
+    if (len(tables) != 1 or len(plan.tables) != 1 or len(result.errors) != 2
+            or {key.rstrip("s") for key in result.mismatches} != {"total debit", "total credit"}
+            or "transaction count" not in result.checks
+            or not all(result.totals[k] for k in ("debit", "credit"))):
+        return None
+    opposite = {"positive_debit": "positive_credit", "positive_credit": "positive_debit"}
+    direction = plan.tables[0].direction
+    if direction not in opposite:
+        return None
+    alternate = plan.model_copy(deep=True)
+    alternate.tables[0].direction = opposite[direction]
+    checked = extract(item, tables, alternate)
+    if checked.complete:
+        return alternate, checked
+
+
 def propose(archive, digest, *, model=None, clarification="", allow_ai=True):
     started = perf_counter()
     item = archive.item(digest)
@@ -60,6 +78,12 @@ def propose(archive, digest, *, model=None, clarification="", allow_ai=True):
         with archive.connect() as db:
             log_run(db, digest, "review", None, dict(validation="failed", review=1), usage)
         raise ValueError("No safe extraction proposal. Check Ollama, clarify the columns or use manual mapping.") from None
+    if not usage["reused"] and not clarification:
+        alternative = checked_sign_alternative(item, tables, plan, result)
+        if alternative:
+            usage["original_direction"] = plan.tables[0].direction
+            usage["original_validation"] = result.stats()
+            plan, result = alternative
     usage["elapsed_ms"] = round((perf_counter()-started)*1000)
     with archive.connect() as db:
         log_run(db, digest, "review" if result.errors else "preview", plan.model_dump(),

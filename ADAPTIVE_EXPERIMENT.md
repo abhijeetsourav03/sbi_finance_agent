@@ -28,3 +28,18 @@ An earlier live run reversed both UPI signs. The two printed debit and credit to
 The SBI trial consumed 326 input and 92 output tokens in 17,507 ms (17,524 ms including the proposal checks). Both records passed. The synthetic UPI trial consumed 337 input and 97 output tokens in 11,236 ms (11,245 ms including proposal checks). It again reversed the signs, labelled the recipient as notes and chose bank instead of UPI. The printed debit and credit comparisons both failed. A scripted fixture correction supplied the expected roles, type and direction. Both May proposals reused the approved versions in 12 ms each without a model call.
 
 Before scripted corrections, 2/4 first-document rows had the correct date, direction and amount. One of two live proposals failed numeric validation. Across four documents including the two reuses, 6/8 rows were correct before correction and 8/8 after. All four workbooks were checked against SQLite. Reuse was 2/2 on eligible second imports. The two synthetic layouts demonstrate a workflow and cannot establish reliability on arbitrary real statements.
+
+## Unseen Orbit UPI CSV follow-up
+
+Run the following command with local Ollama.
+
+    python -c "from adaptive_experiment import run_orbit; run_orbit()"
+
+This creates an isolated synthetic workspace, checks dates, directions, amounts and leading-zero references, approves passing fixtures programmatically and compares both Excel files to SQLite. It disables discovery on the second import. Neither fixture has scripted field corrections.
+
+| Synthetic file | Model calls | Model ms | Input / output tokens | Proposal ms | Debit | Credit | Final rows correct |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| March | 1 | 6130 | 339 / 89 | 6140 | INR 38.40 | INR 11.05 | 2/2 |
+| April | 0 | n/a | n/a | 10 | INR 42.07 | INR 14.02 | 2/2 |
+
+A single explicit title constrained provider and document type. Local qwen2.5-coder:3b mapped the three columns but reversed both March directions. Raw direction accuracy was 0/2 and the only fresh model proposal failed validation. Python tested the opposite convention and independently matched the count and both unequal totals. The resulting configuration was reused for 1/1 eligible imports (1/2 overall). Final validation failures were 0/2 documents. No rejected rows remained. The experiment simulated two approvals with zero human interventions. In the UI both March rows merit inspection and both files require sign confirmation. This experiment establishes reuse for one synthetic layout only.

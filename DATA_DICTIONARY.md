@@ -42,3 +42,7 @@ folder_tables stores folder CSV/XLSX records as normalized JSON with integer pai
 - processing_runs records source digest, event, plan, metrics, statistics, version and workbook name. Preview, review, approval, import and reprocess events preserve the history of corrections. Calls, latency and Ollama token counts apply to discovery where available. Review counts are validation issues, which can include summary mismatches.
 - Multi-table imports use contiguous internal source keys. Observation JSON keeps the source sheet and one-based row within that sheet. Source fields in Excel retains original cells, table and row, including unmapped metadata, plus page numbers for PDF grids. Provider-specific payment blocks retain the page in their original projected fields.
 - Normalized payments stores decimal rupees, references as text and original SHA-256. Extraction carries revision and validation status. CSV contains the standard fields, rupee amount and revision. Excel preserves auxiliary metadata.
+
+## Adaptive preview evidence
+
+processing_runs.statistics.mismatches lists failed source summary labels. When Python suggests reversing signs, metrics.original_direction stores the initial signed strategy and metrics.original_validation stores the first validation counts, totals in paise and failed checks. The saved preview plan differs from that proposal only in its direction. The review count measures issues and may include document-level mismatches.

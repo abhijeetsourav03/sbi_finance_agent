@@ -14,6 +14,7 @@ from .schema import names_for
 class Extraction:
     records: list = field(default_factory=list)
     errors: list = field(default_factory=list)
+    mismatches: list = field(default_factory=list)
     checks: list = field(default_factory=list)
     skipped: list = field(default_factory=list)
     totals: Counter = field(default_factory=Counter)
@@ -21,7 +22,7 @@ class Extraction:
 
     def stats(self):
         return dict(count=len(self.records), debit=self.totals["debit"], credit=self.totals["credit"],
-                    checks=self.checks, review=len(self.errors), skipped=len(self.skipped),
+                    checks=self.checks, mismatches=self.mismatches, review=len(self.errors), skipped=len(self.skipped),
                     validation="failed" if self.errors else "verified" if self.complete else "limited")
 
 
@@ -179,10 +180,14 @@ def extract(item, tables, config):
                       "total debit":sums["debit"],"total debits":sums["debit"],
                       "total credit":sums["credit"],"total credits":sums["credit"]}[key]
             if actual != expected:
+                result.mismatches.append(key)
                 result.errors.append(f"Sheet {index+1} has a {key} mismatch.")
             elif key != "opening balance":
                 result.checks.append(key)
-        verified.append("transaction count" in checks and any(k.startswith("total debit") for k in checks)
+        # Equal totals cannot distinguish opposite signed interpretations.
+        sign_uncertain = (sums["credit"] == sums["debit"] and
+                          any(r.direction.startswith("positive") for r in rules.values()))
+        verified.append(not sign_uncertain and "transaction count" in checks and any(k.startswith("total debit") for k in checks)
                         and any(k.startswith("total credit") for k in checks)
                         and (plan.document_type!="bank_statement" or {"opening balance","closing balance"}<=checks.keys())
                         and plan.document_type!="unknown")

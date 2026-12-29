@@ -97,10 +97,16 @@ def describe(tables):
     result, structure = [], []
     for i, (name, rows) in enumerate(tables.items()):
         candidates, summaries, blanks, repeated = [], [], [], []
+        titles = set()
         seen = set()
         for n, row in enumerate(rows):
             if not any(x.strip() for x in row):
                 blanks.append(n)
+            elif not candidates and n < 10 and sum(bool(x.strip()) for x in row) == 1:
+                title = label(" ".join(row))
+                match = re.fullmatch(r"([A-Za-z][A-Za-z .-]{0,32}) (UPI|bank) statement", title, re.I)
+                if match:
+                    titles.add((match[1], match[2].lower()+"_statement"))
             elif summary(row):
                 summaries.append((n, summary(row)))
             elif (sum(bool(x.strip()) for x in row) >= 2
@@ -115,6 +121,9 @@ def describe(tables):
                         samples=[[kind(v) for v in r] for r in rows[n+1:n+4] if not summary(r)]))
         result.append(dict(sheet=i, worksheet=label(name), rows=len(rows), candidates=candidates,
                            empty=blanks[:12], summaries=summaries[:12], repeated=repeated[:12]))
+        if titles:
+            structure.append(sorted((name.casefold(), doc) for name, doc in titles))
+            result[-1]["titles"] = sorted(titles)
         if hasattr(tables, "pages"):
             result[-1]["pages"] = sorted(set(tables.pages))
             result[-1]["ocr_pages"] = tables.scanned
@@ -152,6 +161,10 @@ def discover(item, description, model, usage, clarification=""):
     output = obj(dict(document_type=enum(["bank_statement","upi_statement","unknown"]),
                       provider={"type":"string"}, currency=enum(["INR","unknown"]),
                       tables=dict(type="array", items=table), ambiguities=dict(type="array", items={"type":"string"})))
+    titles = {title for part in description for title in part.get("titles", [])}
+    if len(titles) == 1 and item["provider"] == "Other":
+        provider, doc = next(iter(titles))
+        output["properties"].update(provider=enum([provider]), document_type=enum([doc]))
     candidates = [(part["sheet"], c) for part in description for c in part["candidates"]]
     if len(candidates)==1:
         sheet, candidate = candidates[0]

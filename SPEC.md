@@ -31,3 +31,7 @@ Reuse validated UPI data by source hash. Keep active records in SQLite. Generate
 ## Adaptive document processing
 
 Inspect generic tables, find compatible approved configurations and validate all proposed fields and transformations. Require review before activation, especially for date, signed amount, direction and counterparty semantics. Preserve prior versions and the previous active observations on failure. Restrict executable operations to deterministic Python validators. Distinguish limited evidence from independent financial validation. Preserve unknown values, original source cells and file provenance. Support direct uploads for simple HTML and flat JSON in addition to CSV, XLSX and searchable PDF.
+
+## Signed document review
+
+For a new single-table proposal, Python may suggest the opposite sign convention only when the printed count agrees, both directional totals disagree and the alternate interpretation passes full verification. Display the change and require explicit sign confirmation. Preserve manual choices. Equal totals provide limited sign evidence.
