@@ -31,7 +31,7 @@ class InvalidWorkbook(ValueError):
     """A processed copy is no longer usable."""
 
 
-def _encode(rows):
+def _encode(rows, tables=None, version=1, validation='limited'):
     book = Workbook()
     sheet = book.active
     sheet.title = SHEET
@@ -45,6 +45,19 @@ def _encode(rows):
         append(sheet, values, HEADERS)
         sheet.cell(sheet.max_row, 3).number_format = '"\u20b9"#,##0.00'
     sheet.auto_filter.ref = sheet.dimensions
+    info = book.create_sheet("Extraction")
+    info.append(["Configuration version", version])
+    info.append(["Validation", validation])
+    if rows:
+        info.append(["Source SHA-256", rows[0]["sha256"]])
+    if tables:
+        raw = book.create_sheet("Source fields")
+        raw.append(["Source table", "Row", "PDF page", "Original cells in source order"])
+        for name, records in tables.items():
+            for n, cells in enumerate(records, 1):
+                page = tables.pages[n-1] if hasattr(tables, "pages") else None
+                values = [name, n, page, *cells]
+                append(raw, values, [""]*len(values))
     output = BytesIO()
     book.save(output)
     return output.getvalue()
@@ -56,7 +69,7 @@ def _decode(data, item):
     book = load_workbook(BytesIO(data), read_only=True, keep_links=False)
     try:
         with ZipFile(BytesIO(data)) as source:
-            if book.sheetnames != [SHEET]:
+            if book.sheetnames[0] != SHEET:
                 raise ValueError("Unexpected processed statement format.")
             return _records(excel_rows(book[SHEET], source), item)
     finally:
@@ -86,7 +99,7 @@ def _key(item):
 def _path(archive, item, name, *, legacy=False):
     base = archive.root
     location = PROVIDERS[item["provider"]]
-    if not location.startswith("upi/") or Path(name).name != name:
+    if Path(name).name != name:
         raise ValueError("Invalid processed statement location.")
     folder = base / location / "processed"
     if legacy:
@@ -98,11 +111,9 @@ def _path(archive, item, name, *, legacy=False):
     return dest
 
 
-def publish(db, archive, item, rows):
+def publish(db, archive, item, rows, *, tables=None, version=1, validation="limited"):
     """Publish only after re-reading and comparing every normalized value."""
-    if Path(item["filename"]).suffix.lower() not in {".pdf", ".html"}:
-        raise ValueError("Only PDF and HTML statements need extracted workbooks.")
-    data = _encode(rows)
+    data = _encode(rows, tables, version, validation)
     if _decode(data, item) != rows:
         raise ValueError("Processed statement verification failed.")
     digest = sha256(data).hexdigest()
@@ -231,7 +242,7 @@ def collect(archive, selected, *, ask_pdf=False, activity=None):
         if digest in seen:
             raise ValueError("Same file selected twice. Choose one copy per export.")
         seen.add(digest)
-        if Path(item["filename"]).suffix.lower() in {".csv", ".xlsx"}:
+        if Path(item["filename"]).suffix.lower() in {".csv", ".xlsx", ".json"}:
             rows, action = _tabular(archive, item, data, label)
             dest = None
         else:

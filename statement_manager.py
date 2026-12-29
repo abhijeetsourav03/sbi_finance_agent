@@ -30,10 +30,10 @@ def show_rows(rows: list[dict], key: str) -> None:
 
 def upload(archive: Archive, provider: str, profile: str) -> None:
     with st.form(f"upload-{provider}:{profile}", clear_on_submit=True):
-        types = ["csv", "xlsx", "pdf"] + (["html"] if provider == "Google Pay" else [])
+        types = ["csv", "xlsx", "pdf", "html", "json"]
         files = st.file_uploader("Choose statements from your computer", type=types,
                                  accept_multiple_files=True, max_upload_size=20,
-                                 help="UTF-8 CSV, unlocked Excel or text PDF with a table. Up to 20 MB each.")
+                                 help="CSV, XLSX, text PDF, flat JSON or HTML tables. Up to 20 MB each.")
         submitted = st.form_submit_button("Save files for review", type="primary", icon=":material/upload:")
     if not submitted:
         return

@@ -45,6 +45,16 @@ class Archive:
                     filename TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP,
                     state TEXT DEFAULT 'Awaiting mapping', schema_info TEXT, config TEXT,
                     errors TEXT, n INTEGER DEFAULT 0, first_day TEXT, last_day TEXT);
+                CREATE TABLE IF NOT EXISTS document_schemas(
+                    provider TEXT, profile TEXT, suffix TEXT, signature TEXT, version INTEGER,
+                    plan TEXT NOT NULL, approved_from TEXT REFERENCES imports(digest),
+                    created TEXT DEFAULT CURRENT_TIMESTAMP, last_used TEXT DEFAULT CURRENT_TIMESTAMP,
+                    statistics TEXT, approved INTEGER NOT NULL DEFAULT 1,
+                    PRIMARY KEY(provider,profile,suffix,signature,version));
+                CREATE TABLE IF NOT EXISTS processing_runs(
+                    id INTEGER PRIMARY KEY, digest TEXT REFERENCES imports(digest),
+                    created TEXT DEFAULT CURRENT_TIMESTAMP, action TEXT, version INTEGER,
+                    plan TEXT, metrics TEXT, statistics TEXT, workbook TEXT);
                 CREATE TABLE IF NOT EXISTS folder_tables(
                     digest TEXT NOT NULL, provider TEXT NOT NULL, version INTEGER NOT NULL,
                     filename TEXT NOT NULL, payload TEXT NOT NULL, checksum TEXT NOT NULL,
@@ -97,11 +107,10 @@ class Archive:
     def receive(self, provider: str, profile: str, filename: str, data: bytes) -> tuple[str, bool]:
         name = PureWindowsPath(filename)
         reserved = ntpath.isreserved(filename) if hasattr(ntpath, "isreserved") else name.is_reserved()
-        html = provider == "Google Pay" and name.suffix.lower() == ".html"
         if (not filename or name.name != filename or reserved
                 or any(c in '<>:"/\\|?*' or ord(c) < 32 for c in filename)
-                or (not html and name.suffix.lower() not in READERS)):
-            raise ValueError("Use a plain CSV, XLSX or PDF filename without path components.")
+                or name.suffix.lower() not in READERS):
+            raise ValueError("Use a plain statement filename without path components.")
         if not data or len(data) > 20 * 1024**2:
             raise ValueError("Select a nonempty file up to 20 MB.")
         digest = sha256(data).hexdigest()
@@ -263,10 +272,12 @@ class Archive:
                            ((r.observation_id, digest, r.row_number, r.transaction_date.isoformat(),
                              r.amount_paise, r.direction, r.model_dump_json()) for r in records))
             item = dict(db.execute("SELECT * FROM imports WHERE digest=?", (digest,)).fetchone())
-            if (PROVIDERS[item["provider"]].startswith("upi/")
-                    and Path(item["filename"]).suffix.lower() in {".pdf", ".html"}):
-                from .processed import publish
-                publish(db, self, dict(item, kind="import"), [r.model_dump(mode="json") for r in records])
+            from .processed import publish
+            from .workflow import log_run
+            output = publish(db, self, dict(item, kind="import"),
+                             [r.model_dump(mode="json") for r in records], tables=tables)
+            log_run(db, digest, "import", config, dict(count=len(records), validation="limited",
+                    review=len(config.get("review", {}))), {}, 1, output.name)
             days = [r.transaction_date for r in records]
             db.execute("""UPDATE imports SET state='Imported',errors=NULL,n=?,first_day=?,last_day=?
                           WHERE digest=?""", (len(records), min(days).isoformat(), max(days).isoformat(), digest))

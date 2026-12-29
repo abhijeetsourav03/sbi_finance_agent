@@ -40,7 +40,7 @@ def test_paytm(store):
     book.save(buf)
     row, held = commit(store, "Paytm", "statement.xlsx", buf.getvalue())
     assert row["direction"] == "debit" and row["amount_paise"] == 120005
-    assert not (store.root / "upi/paytm/processed").exists()
+    assert len(list((store.root / "upi/paytm/processed").rglob("*.xlsx"))) == 1
     assert not (store.root / "processed").exists()
     assert row["sheet"] == "Details" and row["upi_reference"] == "001234567890"
     assert [h["Row"] for h in held] == [3, 4]

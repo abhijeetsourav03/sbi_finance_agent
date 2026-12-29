@@ -2,6 +2,8 @@
 from hashlib import sha256
 from http.client import HTTPConnection, HTTPException
 import json
+import os
+from time import perf_counter
 import re
 
 from .normalize import ALIASES, label, suggest
@@ -80,19 +82,29 @@ def propose(headers: list[str], mapping: dict, selected: list[str]) -> dict[str,
         raise ValueError("No usable local suggestion. Check Ollama or map the columns manually.") from None
 
 
-def local_json(prompt, output_format="json"):
+def local_json(prompt, output_format="json", *, model=None, usage=None):
     """One request to the local model with no redirects or remote fallback."""
-    body = json.dumps({"model": "qwen2.5-coder:3b", "prompt": prompt, "stream": False,
-                       "format": output_format, "options": {"temperature": 0, "num_predict": 256}})
-    connection = HTTPConnection("127.0.0.1", 11434, timeout=60)
+    model = model or os.getenv("STATEMENT_MODEL", "qwen2.5-coder:3b")
+    if not re.fullmatch(r"[a-zA-Z0-9._:/-]{1,100}", model) or "cloud" in model.lower():
+        raise ValueError("Choose an installed local Ollama model.")
+    started = perf_counter()
+    if usage is not None:
+        usage.update(model=model, calls=1)
+    body = json.dumps({"model": model, "think": False, "prompt": prompt, "stream": False,
+                       "format": output_format, "options": {"temperature": 0, "num_predict": 1536 if usage is not None else 256}})
+    connection = HTTPConnection("127.0.0.1", 11434, timeout=120)
     try:
         connection.request("POST", "/api/generate", body, {"Content-Type": "application/json"})
         response = connection.getresponse()
         if response.status != 200:
             raise ValueError
         reply = json.loads(response.read(65536))
+        if usage is not None:
+            usage.update(input_tokens=reply.get("prompt_eval_count"), output_tokens=reply.get("eval_count"))
         return json.loads(reply["response"])
     except (OSError, HTTPException, KeyError, TypeError, ValueError, RecursionError):
-        raise ValueError("Check local Ollama and qwen2.5-coder:3b. No usable response.") from None
+        raise ValueError("Check Ollama and the installed local model. No usable response.") from None
     finally:
         connection.close()
+        if usage is not None:
+            usage["latency_ms"] = round((perf_counter()-started)*1000)

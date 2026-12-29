@@ -1,5 +1,7 @@
 """File readers for tabular exports. Provider adapters need verified examples."""
 import csv
+import json
+from html.parser import HTMLParser
 import io
 from collections.abc import Callable
 from datetime import datetime
@@ -90,15 +92,95 @@ def excel_tables(data: bytes, *, numeric_cells=None) -> dict[str, Table]:
         book.close()
 
 
+def json_tables(data):
+    def unique(pairs):
+        if len(dict(pairs)) != len(pairs):
+            raise FormatError("Duplicate JSON keys.")
+        return dict(pairs)
+
+    obj = json.loads(data.decode("utf-8-sig"), parse_int=str, parse_float=str, object_pairs_hook=unique)
+    groups = {"Records":obj} if isinstance(obj,list) else obj
+    if not isinstance(groups,dict):
+        raise FormatError("Expected an array or named arrays of records.")
+    result = {}
+    for name, records in groups.items():
+        if not isinstance(records,list) or not records or not all(isinstance(r,dict) for r in records):
+            raise FormatError("Use nonempty arrays of flat records.")
+        keys = list(dict.fromkeys(k for row in records for k in row))
+        if len(keys)>150 or any(isinstance(v,(dict,list)) for r in records for v in r.values()):
+            raise FormatError("Nested or oversized JSON table.")
+        result[name] = [keys]+bounded(([r.get(k) for k in keys] for r in records))
+    return result
+
+
+class TableHTML(HTMLParser):
+    """Read literal cells only, without loading URLs or running scripts."""
+    def __init__(self):
+        super().__init__()
+        self.groups = {}
+        self.table = self.row = self.cell = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag=="table":
+            if self.table is not None:
+                raise FormatError("Nested tables need manual conversion.")
+            self.table = []
+        elif self.table is not None:
+            if tag=="tr":
+                if self.row is not None:
+                    raise FormatError("Incomplete HTML row.")
+                self.row = []
+            elif tag in ("td","th"):
+                if self.row is None or self.cell is not None or any(k in ("rowspan","colspan") and v!="1" for k,v in attrs):
+                    raise FormatError("Invalid or merged HTML cells.")
+                self.cell = []
+
+    def handle_data(self, value):
+        if self.cell is not None:
+            self.cell.append(value)
+
+    def handle_endtag(self, tag):
+        if self.table is None:
+            return
+        if tag in ("td","th") and self.cell is not None:
+            self.row.append(" ".join(self.cell).strip())
+            self.cell = None
+        elif tag=="tr" and self.row is not None:
+            if self.cell is not None:
+                raise FormatError("Incomplete HTML cell.")
+            self.table.append(self.row)
+            self.row = None
+        elif tag=="table":
+            if self.row is not None:
+                raise FormatError("Incomplete HTML row.")
+            self.groups[f"Table {len(self.groups)+1}"] = bounded(self.table)
+            self.table = None
+
+
+def html_tables(data):
+    parser = TableHTML()
+    parser.feed(data.decode("utf-8-sig"))
+    parser.close()
+    if parser.table is not None:
+        raise FormatError("Incomplete HTML table.")
+    return parser.groups
+
+
+class PDFTables(dict):
+    """Page number for every merged logical grid row, including the header."""
+
+
 def pdf_tables(data: bytes) -> dict[str, Table]:
     """Require one consistent, text-based table per page. Never infer free-form rows."""
     import pymupdf
 
-    rows = []
+    rows, pages = [], []
     with PDF_LOCK, pymupdf.open(stream=data, filetype="pdf") as doc:
         if doc.needs_pass or len(doc) > 100:
             raise FormatError("Use an unlocked text PDF of at most 100 pages.")
         for page in doc:
+            if not page.get_text().strip():
+                raise FormatError(f"Page {page.number+1} needs local OCR. Supply a searchable PDF.")
             found = page.find_tables().tables
             if len(found) != 1:
                 raise FormatError(f"Page {page.number + 1} needs one table. Try CSV or XLSX.")
@@ -124,13 +206,22 @@ def pdf_tables(data: bytes) -> dict[str, Table]:
                 table.append(cells)
             if not table or remaining:
                 raise FormatError(f"Page {page.number + 1} has text outside the table. Try CSV or XLSX.")
+            # Some PyMuPDF builds return both edges of a ruled separator
+            # as a narrow empty column. Retain every cell containing text.
+            keep = [i for i,rect in enumerate(found[0].rows[0].cells)
+                    if not rect or rect[2]-rect[0] > 3 or any(r[i] for r in table)]
+            table = [[r[i] for i in keep] for r in table]
             if rows and table[0] != rows[0]:
                 raise FormatError("PDF page headers differ. Review the original.")
-            rows.extend(table[1:] if rows else table)
-    return {"PDF table": bounded(rows)}
+            values = table[1:] if rows else table
+            rows.extend(values)
+            pages.extend([page.number+1]*len(values))
+    tables = PDFTables({"PDF table": bounded(rows)})
+    tables.pages = pages
+    return tables
 
 
-READERS: dict[str, Reader] = {".csv": csv_tables, ".xlsx": excel_tables, ".pdf": pdf_tables}
+READERS: dict[str, Reader] = {".csv": csv_tables, ".xlsx": excel_tables, ".pdf": pdf_tables, ".json": json_tables, ".html": html_tables}
 ADAPTERS: dict[tuple[str, str], Reader] = {}
 
 
@@ -139,7 +230,7 @@ def read_tables(provider: str, filename: str, data: bytes, *, plans=None, ask_pd
     from .exports import google_activity, navi_pdf
 
     reader = ADAPTERS.get((provider, suffix)) or {
-        ("Google Pay", ".html"): google_activity,
+        ("Google Pay", ".html"): html_tables if b"<table" in data.lower() and b"outer-cell" not in data else google_activity,
         ("Navi", ".pdf"): navi_pdf,
     }.get((provider, suffix), READERS.get(suffix))
     if reader is None:
