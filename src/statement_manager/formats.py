@@ -147,7 +147,7 @@ def read_tables(provider: str, filename: str, data: bytes, *, plans=None, ask_pd
     try:
         if suffix == ".pdf" and reader is pdf_tables:
             from .pdf_layout import payment_tables
-            tables = payment_tables(data, plans, ask_pdf)
+            tables = payment_tables(data, plans, ask_pdf, provider=provider)
             if tables is not None:
                 return tables
         tables = reader(data)

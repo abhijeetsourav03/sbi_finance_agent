@@ -11,6 +11,7 @@ from src.statement_manager.storage import Archive
 from src.statement_manager.formats import read_tables
 
 PLAN = {name: i for i, name in enumerate(ROLES)}
+SWAPPED = dict(PLAN, time=0, date=1)
 
 
 def sample(total="10.09", extra="", party="Test Store", reorder=False):
@@ -37,11 +38,11 @@ def sample(total="10.09", extra="", party="Test Store", reorder=False):
         return doc.tobytes()
 
 
-@patch("src.statement_manager.pdf_layout.local_json", return_value=PLAN)
+@patch("src.statement_manager.pdf_layout.local_json", return_value=SWAPPED)
 def test_approval_and_reuse(ask, tmp_path):
     store = Archive(tmp_path, "local")
     def receive(profile, party):
-        return store.receive("Google Pay", profile, "sample.pdf", sample(party=party))[0]
+        return store.receive("Google Pay", profile, "sample.pdf", sample(party=party, reorder=True))[0]
     digest = receive("Primary", "Test Store")
     with pytest.raises(ValueError, match="Qwen"):
         store.inspect(digest)
@@ -65,13 +66,13 @@ def test_approval_and_reuse(ask, tmp_path):
 
 
 @pytest.mark.parametrize("kwargs,plan", [
-    ({"total": "10.08"}, PLAN), ({"extra": "unexpected text"}, PLAN),
+    ({"total": "10.08"}, SWAPPED), ({"extra": "unexpected text"}, PLAN),
     ({}, dict(PLAN, time=True)), ({}, dict(PLAN, amount=0)),
-    ({}, dict(PLAN, time=0, date=1)), ({}, {"code": "untrusted"})])
+    ({}, PLAN), ({}, {"code": "untrusted"})])
 def test_bad_proposals_and_incomplete_data(kwargs, plan):
     with patch("src.statement_manager.pdf_layout.local_json", return_value=plan):
         with pytest.raises(ValueError):
-            read_tables("Google Pay", "test.pdf", sample(**kwargs), ask_pdf=True)
+            read_tables("Google Pay", "test.pdf", sample(reorder=True, **kwargs), ask_pdf=True)
 
 
 def test_reordered_layout():
@@ -83,10 +84,10 @@ def test_reordered_layout():
 def test_pdf_preview(monkeypatch, tmp_path):
     monkeypatch.setenv("STATEMENT_ROOT", str(tmp_path))
     monkeypatch.setenv("STATEMENT_OWNER", "local")
-    with patch("src.statement_manager.pdf_layout.local_json", return_value=PLAN) as ask:
+    with patch("src.statement_manager.pdf_layout.local_json", return_value=SWAPPED) as ask:
         app = AppTest.from_file("../statement_manager.py", default_timeout=20).run()
         app.selectbox(key="provider").set_value("Google Pay").run()
-        app.file_uploader[0].upload("example.pdf", sample(), "application/pdf")
+        app.file_uploader[0].upload("example.pdf", sample(reorder=True), "application/pdf")
         app.button[0].click().run()
         ask.assert_not_called()
         assert not app.error and not app.exception
@@ -101,7 +102,7 @@ def test_pdf_preview(monkeypatch, tmp_path):
 def test_export_preserves_literal_text():
     from io import BytesIO
     from openpyxl import load_workbook
-    with patch("src.statement_manager.pdf_layout.local_json", return_value=PLAN):
+    with patch("src.statement_manager.pdf_layout.local_json", return_value=SWAPPED):
         tables = read_tables("Google Pay", "test.pdf", sample(party="=1+1"), ask_pdf=True)
     sheet = load_workbook(BytesIO(payment_workbook(tables))).active
     assert sheet["G2"].data_type == "s" and sheet["G2"].value == "=1+1"
@@ -113,11 +114,53 @@ def test_folder_comparison_uses_one_call_for_same_layout(tmp_path):
     from src.statement_manager.review_ui import collect, sources
     archive = Archive(tmp_path, "local")
     for name in ("first", "second"):
-        (tmp_path / "upi/google_pay" / (name+".pdf")).write_bytes(sample(party=name))
+        (tmp_path / "upi/google_pay" / (name+".pdf")).write_bytes(sample(party=name, reorder=True))
     files = sources(archive, [])
-    with patch("src.statement_manager.pdf_layout.local_json", return_value=PLAN) as ask:
+    with patch("src.statement_manager.pdf_layout.local_json", return_value=SWAPPED) as ask:
         with pytest.raises(ValueError, match="Qwen"):
             collect(archive, files)
         assert len(collect(archive, files, ask_pdf=True)) == 4
         ask.assert_called_once()
     assert archive.history() == []
+
+
+def test_verified_google_layout_without_ollama(tmp_path):
+    from src.statement_manager.review_ui import collect, sources
+    store = Archive(tmp_path, "local")
+    (tmp_path / "upi/google_pay/test.pdf").write_bytes(sample())
+    with patch("src.statement_manager.pdf_layout.local_json") as ask:
+        rows = collect(store, sources(store, []))
+        assert len(rows) == 2 and rows[0]["amount_paise"] == 1009
+        digest, _ = store.receive("Google Pay", "Primary", "test.pdf", sample())
+        assert not store.inspect(digest).learned
+        with pytest.raises(ValueError, match="total"):
+            read_tables("Google Pay", "test.pdf", sample(total="20"), ask_pdf=True)
+        with pytest.raises(ValueError, match="Qwen"):
+            read_tables("Other", "test.pdf", sample())
+        ask.assert_not_called()
+
+
+def test_enrichment_qwen_retry(tmp_path, monkeypatch):
+    from openpyxl import Workbook
+    root = tmp_path / "statement_manager"
+    monkeypatch.setenv("STATEMENT_ROOT", str(root))
+    monkeypatch.setenv("STATEMENT_OWNER", "local")
+    Archive(root, "local")
+    (root / "upi/google_pay/unfamiliar.pdf").write_bytes(sample(reorder=True))
+    (tmp_path / "processed").mkdir()
+    book = Workbook()
+    book.active.title = "Master Transactions"
+    book.active.append(["transaction_id", "date", "details", "reference", "debit", "credit", "balance"])
+    book.active.append(["1", "2026-04-01", "UPI/DR/001234567891", "", "10.09", "", "5.00"])
+    book.save(tmp_path / "processed/sbi_master_transactions.xlsx")
+    with patch("src.statement_manager.pdf_layout.local_json", return_value=SWAPPED) as ask:
+        app = AppTest.from_file("../statement_manager.py", default_timeout=20).run()
+        app.radio(key="workspace").set_value("SBI enrichment").run()
+        app.multiselect[0].select(app.multiselect[0].options[0]).run()
+        app.checkbox[0].check().run()
+        app.button[0].click().run()
+        assert not app.error and not app.exception
+        ask.assert_not_called()
+        next(b for b in app.button if b.label == "Use local Qwen and compare").click().run()
+        assert not app.error and not app.exception and app.metric[1].value == "1"
+        ask.assert_called_once()

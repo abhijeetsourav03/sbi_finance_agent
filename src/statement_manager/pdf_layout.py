@@ -103,7 +103,7 @@ def extract_blocks(data):
     return blocks, totals
 
 
-def payment_tables(data, plans=None, ask=False):
+def payment_tables(data, plans=None, ask=False, *, provider=None):
     parsed = extract_blocks(data)
     if parsed is None:
         return None
@@ -111,10 +111,18 @@ def payment_tables(data, plans=None, ask=False):
     tokens = [shape(v) for v in blocks[0][1]]
     signature = "payments-v1-" + sha256(json.dumps(tokens).encode()).hexdigest()
     mapping = (plans or {}).get(signature)
+    # Verified Google Pay field order. Only masked shapes are embedded here.
+    # Every row, direction and both printed totals still have to validate.
+    if mapping is None and provider == "Google Pay" and tokens == [
+        "DD MMM, YYYY", "HH:MM AM/PM", "Paid to/Received from party name",
+        "UPI reference number: digits", "Paid by/to bank account ending in digits",
+        "INR currency value",
+    ]:
+        mapping = dict(zip(ROLES, range(len(ROLES))))
     learned = mapping is None
     if learned:
         if not ask:
-            raise LayoutRequired("New payment layout. Use local Qwen in Statement Manager to preview it.")
+            raise LayoutRequired("This PDF needs a layout suggestion from local Qwen.")
         mapping = propose_layout(tokens)
     if (not isinstance(mapping, dict) or set(mapping) != set(ROLES)
             or any(type(i) is not int for i in mapping.values())

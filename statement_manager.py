@@ -192,6 +192,13 @@ def review(archive: Archive, item: dict) -> None:
             st.json(json.loads(item["errors"]))
             st.json(json.loads(item["config"]))
     needs_layout = item["state"] == "Needs layout approval"
+    if needs_layout and st.session_state.get("active_digest") != digest:
+        # Recheck older pending uploads against newly supported or approved layouts.
+        try:
+            st.session_state.tables = archive.inspect(digest)
+            st.session_state.active_digest = digest
+        except LayoutRequired:
+            pass
     if item["state"] == "Read error" or (needs_layout and st.session_state.get("active_digest") != digest):
         if item["filename"].lower().endswith(".pdf"):
             st.info("For repeated payment blocks, local Qwen can suggest a layout from masked field types. "
@@ -219,7 +226,7 @@ def review(archive: Archive, item: dict) -> None:
         if proposal is not None:
             st.success("Sent and received totals agree with the PDF.")
             st.caption("Local Qwen proposed these positions. Import approves the layout for this profile."
-                       if proposal.learned else "Using an approved layout. No model call.")
+                       if proposal.learned else "Recognised a built-in or approved layout. No model call.")
             with st.expander("PDF column positions and extracted table"):
                 st.json({key: i+1 for key, i in proposal.mapping.items()})
                 st.dataframe([dict(zip(tables[export.sheet][0], row)) for row in tables[export.sheet][1:]],
