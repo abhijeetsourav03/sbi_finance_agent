@@ -40,3 +40,7 @@ Implemented folder discovery and deterministic previews for four observed provid
 ## SBI enrichment and review
 
 Implemented the first SBI reconciliation milestone with rupee display, exact links, per-owner review decisions and a separate verified workbook. Remaining work includes validating real workbook compatibility and match coverage, richer account and identifier recognition, then personalized instructions and provisional categorization.
+
+## Processed statement reuse
+
+Processed workbook reuse implemented for folder comparisons and imported observations. Regression coverage includes restarts, renames, updated content, changed or missing workbooks, prior imports and owner isolation. Initial categorization remains a separate milestone.

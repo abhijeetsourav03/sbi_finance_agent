@@ -31,3 +31,7 @@ The owner database records match_events in event order. Scope binds the bank wor
 ## Repeated payment PDFs
 
 The UPI payment blocks table retains the timestamp, amount in INR, direction, original activity, UPI reference as text, instrument, counterparty and one-based PDF page. Status and merchant remain unknown unless separately supplied. Source row numbers count logical rows in this table including its header.
+
+## Processed statement reuse
+
+processed_statements records digest (original SHA-256), provider, profile, kind (folder or import), version, filename, workbook, checksum (workbook SHA-256), n (directional record count) and creation time. Normalized payments stores the observation fields with exact rupees displayed in Amount (INR). The application recovers integer paise and validates provenance on read. Renamed copies retain the first processed filename.

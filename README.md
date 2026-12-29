@@ -4,13 +4,19 @@
 
 ### SBI enrichment
 
-Start the app with the command below and select **SBI enrichment** in the sidebar. The local workspace offers data/processed/sbi_master_transactions.xlsx. Other workspaces require an uploaded master. Select one copy of each UPI export for the account. Choose imported files for named profiles or recognized folder files for a read-only comparison. Skip ancillary Takeout CSVs. Confirm the account selection and click **Compare transactions**.
+Start the app with the command below and select **SBI enrichment** in the sidebar. The local workspace offers data/processed/sbi_master_transactions.xlsx. Other workspaces require an uploaded master. Select one copy of each UPI export for the account. Choose imported files for named profiles or recognized folder files for comparison without creating an import. Skip ancillary Takeout CSVs. Confirm the account selection and click **Compare transactions**.
 
-Review possible matches before confirming them. Account suffix filtering only helps where the payment instrument identifies an account. Existing archived observations retain their original fields. Use folder files to include newly supported instrument fields. Confirmations and undo events persist for the same owner, workbook bytes, source selection and account filter.
+Review possible matches before confirming them. Account suffix filtering only helps where the payment instrument identifies an account. Existing archived observations retain their original fields. A folder file matching a confirmed import uses the imported profile and records. Confirmations and undo events persist for the same owner, workbook bytes, source selection and account filter.
 
 **Validate and build workbook** creates a downloadable reconciliation report. The default local workspace can also save data/processed/sbi_enriched_transactions.xlsx once without overwriting any existing file. Check the Validation Report for discontinuities in the original running balance. SBI supplies every ledger row and all amounts. Only exact or confirmed links add UPI details for later categorization. Review probable and ambiguous links against their SBI rows. Unmatched SBI transactions stay in the ledger. Extra UPI records, including held and duplicate rows, require no enrichment review and appear only at intake.
 
 If the app reports an invalid amount, check the indicated row and debit, credit or balance column in Master Transactions against the statement. Numeric Excel cells can contain extra digits from the original workbook writer. The reader accepts these only when serializing the exact two-decimal amount with the legacy writer reproduces the stored token. The Validation Report lists each such cell. Text amounts do not receive this exception. The original file stays unchanged.
+
+### Processed statements
+
+The first successful import or folder comparison writes a verified Excel workbook under data/processed/upi in the provider, owner and profile folders. Custom workspaces keep processed files inside their configured root. Expand **Processed statements** after comparison to see the source, reuse status, row count and workbook location.
+
+Keep selecting the original file or imported entry. The app checks its SHA-256 hash and the saved workbook checksum. Unchanged statements reuse normalized data across restarts without parsing the original or asking Qwen. Changed content gets a new workbook. Missing or edited processed copies are rebuilt from approved SQLite observations or the original folder file. Manual edits to a generated workbook do not change the financial data used for enrichment.
 
 ### Inspect the SBI ledger
 
@@ -22,7 +28,7 @@ For example, choose **Debit** under Direction and **PhonePe** under UPI app, the
 
 Select Google Pay and the payment profile, then upload a text PDF or use **Review folder files**. The verified Google Pay PDF layout opens directly without a model call. For an unfamiliar repeated payment layout, click **Preview PDF with local Qwen**. Run Ollama locally with qwen2.5-coder:3b available. Only masked field types and positions are sent to the loopback model. Review the table, page numbers and column positions. **Download extracted payments** exports a separate Excel table. **Import** approves the layout for the selected owner, provider and profile. Matching subsequent PDFs reuse it without asking Qwen again.
 
-For one-off comparisons select the folder PDF in SBI enrichment and click **Compare transactions**. If the app needs a layout suggestion, choose **Use local Qwen and compare** on the same screen. This does not save a template. Select the imported copy instead to use the approved records.
+For one-off comparisons select the folder PDF in SBI enrichment and click **Compare transactions**. If the app needs a layout suggestion, choose **Use local Qwen and compare** on the same screen. This saves the validated rows for this file. Approving a template for other files requires an import. Select the imported copy instead to use the approved records.
 
 Supported payment blocks have a Date & time / Transaction details / Amount header, date, time, activity, reference, instrument and INR amount, plus printed Sent and Received totals. Python checks both totals and each row before import. Scans, encrypted PDFs, missing summaries and different payment structures need a supported export or further adapter work.
 

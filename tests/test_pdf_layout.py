@@ -164,3 +164,77 @@ def test_enrichment_qwen_retry(tmp_path, monkeypatch):
         next(b for b in app.button if b.label == "Use local Qwen and compare").click().run()
         assert not app.error and not app.exception and app.metric[1].value == "1"
         ask.assert_called_once()
+
+
+def test_persisted_pdf_skips_reader_after_restart_and_rename(tmp_path):
+    from src.statement_manager.review_ui import collect, sources
+    archive = Archive(tmp_path, "local")
+    path = tmp_path / "upi/google_pay/original.pdf"
+    path.write_bytes(sample(reorder=True))
+    activity = []
+    with patch("src.statement_manager.pdf_layout.local_json", return_value=SWAPPED) as ask:
+        first = collect(archive, sources(archive, []), ask_pdf=True, activity=activity)
+        ask.assert_called_once()
+    assert activity[0]["Status"] == "Processed"
+    path = path.rename(path.with_name("renamed.pdf"))
+    archive = Archive(tmp_path, "local")
+    with patch("src.statement_manager.processed.read_tables") as reader, \
+            patch("src.statement_manager.pdf_layout.local_json") as ask:
+        assert collect(archive, sources(archive, []), activity=activity) == first
+        reader.assert_not_called()
+        ask.assert_not_called()
+    assert activity[-1]["Status"] == "Reused"
+    path.write_bytes(sample(party="New payee"))
+    updated = collect(archive, sources(archive, []), activity=activity)
+    assert updated[0]["counterparty"] == "New payee"
+    assert activity[-1]["Workbook"] != activity[0]["Workbook"]
+    assert archive.history() == []
+
+
+def test_edited_and_missing_processed_files(tmp_path):
+    from pathlib import Path
+    from src.statement_manager.review_ui import collect, sources
+    archive = Archive(tmp_path, "local")
+    (tmp_path / "upi/google_pay/source.pdf").write_bytes(sample())
+    files = sources(archive, [])
+    activity = []
+    rows = collect(archive, files, activity=activity)
+    path = Path(activity[0]["Workbook"])
+    path.write_bytes(b"modified copy")
+    assert collect(archive, files, activity=activity) == rows
+    assert path.read_bytes() == b"modified copy" and activity[-1]["Status"].startswith("Rebuilt")
+    new = Path(activity[-1]["Workbook"])
+    assert new != path
+    new.rename(new.with_suffix(".bak"))
+    assert collect(archive, files, activity=activity) == rows
+    assert Path(activity[-1]["Workbook"]).exists()
+
+
+def test_profile_import_takes_precedence_and_isolated(tmp_path):
+    from src.statement_manager.review_ui import collect, sources
+    data = sample()
+    path = tmp_path / "upi/google_pay/source.pdf"
+    paths = []
+    for owner, profile in (("local", "Earlier"), ("other", "Current")):
+        store = Archive(tmp_path, owner)
+        if owner == "local":
+            path.write_bytes(data)
+            assert collect(store, sources(store, []))[0]["profile"] == "Unassigned"
+        digest, _ = store.receive("Google Pay", profile, "source.pdf", data)
+        config = recognize("Google Pay", ".pdf", store.inspect(digest)).config()
+        store.save(digest, config)
+        with patch("src.statement_manager.processed.read_tables") as reader:
+            activity = []
+            rows = collect(store, {"source": digest}, activity=activity)
+            paths.append(activity[0]["Workbook"])
+            assert activity[0]["Status"] == "Reused" and rows[0]["profile"] == profile
+            if owner == "local":
+                assert collect(store, sources(store, [])) == rows
+                with pytest.raises(ValueError, match="twice"):
+                    collect(store, sources(store, store.history()))
+            with store.connect() as db:
+                db.execute("DELETE FROM processed_statements")
+            assert collect(store, {"source": digest}, activity=activity) == rows
+            assert activity[-1]["Status"] == "Reused SQLite import"
+            reader.assert_not_called()
+    assert paths[0] != paths[1]

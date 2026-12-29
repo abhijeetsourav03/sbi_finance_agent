@@ -5,10 +5,9 @@ from zipfile import BadZipFile
 import streamlit as st
 
 from .enrichment import master, reconcile, rupees, money
-from .formats import read_tables
 from .inbox import candidates
-from .pdf_layout import LayoutRequired, PaymentTables
-from .providers import recognize
+from .pdf_layout import LayoutRequired
+from .processed import collect
 from .ledger_ui import render_ledger
 from .report import workbook
 from .storage import PROVIDERS, identity
@@ -26,47 +25,10 @@ def sources(archive, history):
     return files
 
 
-def collect(archive, selected, *, ask_pdf=False):
-    records, seen, plans = [], set(), {}
-    for label, origin in selected.items():
-        if isinstance(origin, str):
-            digest = origin
-            rows = archive.records(origin)
-        else:
-            provider, relative = origin
-            if relative not in candidates(archive, provider):
-                raise ValueError("Refresh the folder selection.")
-            path = archive.root / PROVIDERS[provider] / relative
-            if path.stat().st_size > 20*1024**2:
-                raise ValueError("File exceeds 20 MB.")
-            data = path.read_bytes()
-            digest = sha256(data).hexdigest()
-            batch = plans.setdefault(provider, {})
-            try:
-                tables = read_tables(provider, path.name, data, plans=batch, ask_pdf=ask_pdf)
-            except LayoutRequired as exc:
-                raise LayoutRequired(f"{label} needs a layout suggestion from local Qwen.") from exc
-            if isinstance(tables, PaymentTables):
-                batch[tables.signature] = tables.mapping
-            export = recognize(provider, path.suffix.lower(), tables)
-            if not export:
-                raise ValueError(f"Use Statement Manager to check this layout or remove supplementary files. {label}")
-            preview, errors = export.preview(dict(filename=path.name, sha256=digest,
-                provider=provider, profile="Unassigned", sheet=export.sheet))
-            if errors:
-                raise ValueError(f"Check {len(errors)} invalid rows in {label}")
-            rows = [o.model_dump(mode="json") for o in preview]
-        if digest in seen:
-            raise ValueError("Same file selected twice. Choose one copy per export.")
-        seen.add(digest)
-        records.extend(rows)
-    return records
-
-
 def render(archive, history, show_rows):
     st.header("SBI enrichment")
     st.caption("One row per SBI movement. Match by date, amount and UPI details. "
-               "Folder files are read for this run only. Use imported copies for named profiles.")
+               "Verified workbooks are reused when file contents match. Use imported copies for named profiles.")
     files = sources(archive, history)
     path = archive.root.parent / "processed" / "sbi_master_transactions.xlsx"
     local = archive.owner == identity("local") and path.is_file() and path.resolve() == path
@@ -79,7 +41,7 @@ def render(archive, history, show_rows):
         st.warning("Enter exactly four digits.")
         return
     allowed = st.checkbox("I checked the selected sources for this SBI account and understand that only SBI movements enter the ledger.")
-    selection = ("sbi-only", archive.owner, upload.file_id if upload else None, names, allowed, account)
+    selection = ("processed-v1", archive.owner, upload.file_id if upload else None, names, allowed, account)
     state = st.session_state
     if state.get("selection") != selection:
         state.pop("run_data", None)
@@ -99,10 +61,11 @@ def render(archive, history, show_rows):
         try:
             data = upload.getvalue() if upload else path.read_bytes()
             bank = master(data)
-            records = collect(archive, {name: files[name] for name in names}, ask_pdf=ask_pdf)
+            activity = []
+            records = collect(archive, {name: files[name] for name in names}, ask_pdf=ask_pdf, activity=activity)
             scope = sha256(data)
             scope.update(repr((account, sorted(names), sorted({o["sha256"] for o in records}))).encode())
-            state.run_data = bank, records, scope.hexdigest()
+            state.run_data = bank, records, scope.hexdigest(), activity
             if ask_pdf:
                 st.rerun()
         except LayoutRequired as exc:
@@ -112,7 +75,9 @@ def render(archive, history, show_rows):
             st.error(str(exc))
     if "run_data" not in state:
         return
-    bank, records, scope = state.run_data
+    bank, records, scope, activity = state.run_data
+    with st.expander("Processed statements"):
+        st.dataframe(activity, hide_index=True, alt="Source files, reuse status and verified workbook paths")
     if bank.corrected_cells:
         st.info(f"Resolved Excel precision artifacts in {len(bank.corrected_cells):,} SBI cells. "
                 "See the Validation Report for row numbers and fields.")

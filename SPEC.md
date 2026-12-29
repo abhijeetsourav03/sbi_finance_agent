@@ -23,3 +23,7 @@ Enrichment is explicitly initiated after intake. Preserve every SBI movement and
 ## Repeated payment PDFs
 
 Allow explicit local schema assistance for repeated payment PDFs. Supply only masked field types. Reject incomplete blocks, invalid positions, conflicting directions and unbalanced totals. Reuse a template only after approval. Keep the SBI ledger authoritative.
+
+## Processed statement reuse
+
+Reuse validated UPI statements by source hash across enrichment runs. Keep normalized Excel workbooks private and scoped to their owner and profile. Revalidate changed inputs and preserve prior results. A comparison never grants permission to apply a proposed template to another file.

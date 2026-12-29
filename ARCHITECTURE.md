@@ -38,3 +38,7 @@ The report writer builds a new workbook, checks one-to-one links and rereads ori
 ## Repeated payment PDFs
 
 The repeated-block PDF reader stores source page numbers and builds a masked sequence of field types. After checking saved mappings, the verified Google Pay field order is recognised locally. Unfamiliar orders prompt for approval in the current workspace. On request local Qwen proposes a permutation of six allowed positions. Python validates the permutation, parses source text, checks direction against the instrument and reconciles integer paise to both printed totals. Model output never supplies financial values. Archive approval stores positions under a versioned signature scoped to owner, provider, profile and PDF extension. A direct folder comparison is ephemeral.
+
+## Processed statement reuse
+
+The per-owner processed_statements registry maps source content, provider, profile, import or folder mode and format version to a verified workbook. A confirmed import takes precedence when the selected folder bytes match it. An older import can publish directly from SQLite. New folder processing preserves originals and does not mark the file imported. Template approval remains separate. Check the workbook hash before decoding and compare all normalized fields before publication.
