@@ -2,7 +2,7 @@
 
 `statement_manager.py` is a local Streamlit application. It delegates to `src/statement_manager/`.
 
-* `formats.py` reads UTF-8 CSV, unlocked XLSX and simple text PDF tables. The reader boundary accepts bytes and returns named tables. Add a verified adapter to ADAPTERS by provider and extension after inspecting a redacted layout and writing regression fixtures. No external model receives uploaded data.
+* `formats.py` reads UTF-8 CSV, unlocked XLSX, simple HTML, flat JSON and text PDF grids. The reader boundary accepts bytes and returns named tables. Add a verified adapter to ADAPTERS by provider and extension after inspecting a redacted layout and writing regression fixtures. No external model receives uploaded data.
 * `normalize.py` suggests explicit header aliases, validates the selected mapping and emits strict Pydantic observations. Unmapped details survive in the original file and source rows. XLSX numeric values come from the cell XML to avoid float rounding. Date cells use openpyxl's typed date interpretation.
 * `storage.py` keeps a SQLite database for each trusted owner and immutable file copies under data/statement_manager. A provider directory contains hashed owner and profile folders, then the full SHA-256 digest and the original filename. The database uses the digest as its import key. Each file is archived once per owner, including across profiles. Failure to decode leaves the file available for review.
 * At confirmation, the service checks the archived file hash and parses again. A SQLite transaction inserts original logical rows, normalized observations and file status together. Changes to the original are rejected. Filesystem writes and SQLite commits are separate operations. A complete orphan copy can be reused on retry if its checksum matches.
@@ -41,4 +41,14 @@ The repeated-block PDF reader stores source page numbers and builds a masked seq
 
 ## Processed statement reuse
 
-Use the source SHA-256 and the owner's database to locate results. Approved imports take precedence. For CSV and XLSX, read approved observations directly or reuse a checksummed folder_tables entry. For PDF and HTML, processed_statements identifies a verified workbook in the provider's processed directory under owner and profile subdirectories. Existing verified document extracts can be recovered from the former outer cache. Ignore processed directories during discovery. Folder comparison does not approve reusable layouts or create import history.
+Use the source SHA-256 and the owner's database to locate results. Approved imports take precedence. For CSV and XLSX, read approved observations directly or reuse a checksummed folder_tables entry. For every confirmed import and for folder-only PDF and HTML extracts, processed_statements identifies a verified workbook in the provider's processed directory under owner and profile subdirectories. Existing verified document extracts can be recovered from the former outer cache. Ignore processed directories during discovery. Folder comparison does not approve reusable layouts or create import history.
+
+## Adaptive extraction
+
+discovery.py collects bounded structural descriptions with masked sample types. Only filtered labels, positions, the selected provider, selected model and optional user clarification enter the loopback request. The configuration language uses strict Pydantic models and a fixed set of roles. It cannot execute expressions. Local models can be wrong even on a valid plan.
+
+extraction.py resolves tables in source order. Header indices define section starts and the next header ends each section. Blank lines, repeated headings, preambles and supported summaries have explicit dispositions. Unmapped payments and unfamiliar summaries fail closed. Supported independent checks include labelled count, debit and credit totals, opening and closing balance and successive running balances in chronological order. Image-only OCR requires local Tesseract data and stays limited.
+
+workflow.py re-reads immutable bytes at approval. It commits schema versions, positional source keys, active observations, workbook registration and import audit together. On reprocessing the previous active rows are replaced transactionally. The published files use separate content-based paths. Only an explicitly approved configuration is reusable. The legacy provider adapters keep their separate fast path. Recognition is limited to structures the underlying readers expose.
+
+Adaptive discovery and the older UI suggestion actions record loopback usage when invoked through Statement Manager. Folder-only operations are separate from import metrics. Raw prompts, model responses and private fixture contents do not belong in diagnostics.

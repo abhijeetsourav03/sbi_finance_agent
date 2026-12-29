@@ -143,6 +143,82 @@ def test_repeated_pdf_headers_preserve_page(store):
                 for x,cell in zip([55,175,295],row):
                     page.insert_text((x,y),cell)
         digest,_=store.receive("SBI","a","grid.pdf",doc.tobytes())
-    output=approve(store,digest,plan(rule(["date","amount","notes"]),suffix="pdf"))
+    config=plan(rule(["date","amount","notes"]),suffix="pdf")
+    config.document_type="bank_statement"
+    config.provider="SBI"
+    output=approve(store,digest,config)
     assert len(store.records(digest))==2
     assert openpyxl.load_workbook(output)["Source fields"]["C4"].value==2
+
+
+def test_adaptive_workspace(tmp_path,monkeypatch):
+    from streamlit.testing.v1 import AppTest
+    monkeypatch.setenv("STATEMENT_ROOT",str(tmp_path))
+    monkeypatch.setenv("STATEMENT_OWNER","test")
+    app=AppTest.from_file("../statement_manager.py",default_timeout=25).run()
+    app.selectbox(key="provider").set_value("BHIM").run()
+    with patch("src.statement_manager.discovery.local_json",return_value=reply()) as ask:
+        for i in (1,2):
+            data=(CASES[1][1].replace("Shop","Shop"+str(i))+TOTALS).encode()
+            app.file_uploader[0].upload(f"fixture{i}.csv",data,"text/csv")
+            app.button[0].click().run()
+            assert not app.exception
+            if i==1:
+                app.toggle[0].set_value(True).run()
+                next(b for b in app.button if b.label=="Discover with local Ollama").click().run()
+            assert not app.exception and not app.error
+            next(c for c in app.checkbox if "which sign" in c.label).check().run()
+            next(b for b in app.button if b.label=="Approve layout and import").click().run()
+            assert not app.exception and not app.error
+            assert app.metric[1].value==str(2*i)
+        ask.assert_called_once()
+        app.radio(key="workspace").set_value("Learned schemas").run()
+        assert not app.exception and app.expander
+
+
+def test_successful_existing_tabular_import_has_normalized_artifact(store):
+    data = b"date,amount,direction,tag\n2026-01-02,12.01,CR,=test\n"
+    digest,_ = store.receive("Paytm","test","sample.csv",data)
+    config = dict(sheet="CSV",header=0,mapping=dict(date=0,amount=1,direction=2),unit="INR",order="ISO")
+    store.save(digest,config)
+    blob=workbook_bytes(store,digest)
+    assert _decode(blob,store.item(digest))==store.records(digest)
+    wb=openpyxl.load_workbook(BytesIO(blob))
+    assert wb["Source fields"]["G3"].data_type=="s"
+    assert wb["Extraction"]["B3"].value==digest
+
+
+def test_unknown_upi_and_status_codes(store):
+    from src.statement_manager.review_ui import sources
+    data=b"Date,Money,Way,State,Id\n2026-04-02,200,IN,P,ID=00123456\n"
+    digest,_=store.receive("Other","test","new.csv",data)
+    config=plan(rule(["date","amount","direction","status","upi_reference"],"explicit",
+                     directions={"IN":"credit"},statuses={"P":"pending"},after={"upi_reference":"ID="}))
+    config.provider="Novel Payments"
+    approve(store,digest,config)
+    row=store.records(digest)[0]
+    assert row["status"]=="pending" and row["upi_reference"]=="00123456"
+    assert digest in sources(store,store.history()).values()
+
+
+def test_ocr_guard_and_delimited_text():
+    from unittest.mock import Mock
+    from src.statement_manager.formats import _ocr_grid
+    page=Mock()
+    page.rect.width,page.rect.height=600,800
+    page.get_text.return_value="Day|Money|Flow\n2026-05-01|10|DR"
+    assert len(_ocr_grid(page))==2
+    page.get_text.return_value="unstructured"
+    with pytest.raises(ValueError):
+        _ocr_grid(page)
+
+
+def test_duplicate_source_identifier_requires_review(store):
+    digest,_=store.receive("BHIM","test","dup.csv",
+                     b"Day,Net,Ref\n2026-01-01,-5,001\n2026-01-02,+7,001\n")
+    config=plan(rule(["date","amount","source_record_id"]))
+    result=extract(store.item(digest),store.inspect(digest),config)
+    assert any("Duplicate" in message for message in result.errors)
+    with pytest.raises(ValueError):
+        approve(store,digest,config)
+    assert not store.records(digest)

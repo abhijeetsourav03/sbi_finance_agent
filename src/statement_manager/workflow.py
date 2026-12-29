@@ -1,6 +1,5 @@
 """Per-owner document proposals, validation, approval and revision history."""
 import json
-from pathlib import Path
 from time import perf_counter
 
 from .discovery import DocumentPlan, describe, discover
@@ -72,6 +71,9 @@ def approve(archive, digest, plan, *, reprocess=False):
     """Re-read immutable bytes and transactionally replace only this document's active records."""
     plan = DocumentPlan.model_validate(plan)
     item = archive.item(digest)
+    if ((plan.document_type=="bank_statement" and item["provider"] not in ("SBI","Other bank","Other"))
+            or (plan.document_type=="upi_statement" and item["provider"] in ("SBI","Other bank"))):
+        raise ValueError("Document type conflicts with selected provider.")
     if item["state"]=="Imported" and not reprocess:
         raise ValueError("Already imported. Use explicit reprocessing.")
     tables = archive.inspect(digest)
@@ -79,8 +81,11 @@ def approve(archive, digest, plan, *, reprocess=False):
     result = extract(item, tables, plan)
     stats = result.stats()
     with archive.connect() as db:
+        prior = db.execute("""SELECT plan FROM processing_runs WHERE digest=? AND
+                           action IN ('preview','review') ORDER BY id DESC LIMIT 1""",(digest,)).fetchone()
+        changed = bool(prior and json.loads(prior["plan"]) != plan.model_dump())
         log_run(db, digest, "review" if result.errors else "approval", plan.model_dump(),
-                stats, dict(interventions=1, calls=0))
+                stats, dict(interventions=1, calls=0, corrected=changed or reprocess))
     if result.errors:
         raise ValueError("Validation failed. No active observations changed.")
     records = result.records

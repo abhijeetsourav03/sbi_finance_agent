@@ -35,6 +35,12 @@ def transaction(rule, header, raw, number, source):
         raise ValueError("Extra data outside the mapped columns.")
     raw = raw + [""]*(len(header)-len(raw))
     values = {k: v.strip() for k,v in zip(rule.columns, raw) if k != "extra"}
+    for role, heading in zip(rule.columns,header):
+        if role in ("amount","balance","credit","debit"):
+            unit = heading.casefold()
+            if (("paise" in unit and rule.unit!="paise") or
+                    (("inr" in unit or "\u20b9" in unit) and rule.unit!="INR")):
+                raise ValueError("Currency unit conflicts with the source heading.")
     for k, delim in rule.after.items():
         if values[k]:
             if delim not in values[k]:
@@ -82,11 +88,13 @@ def extract(item, tables, config):
         if rule.sheet >= len(tables) or rule.header in groups[rule.sheet]:
             raise ValueError("Unknown sheet or repeated table boundary.")
         groups[rule.sheet][rule.header] = rule
+    if plan.document_type == "unknown":
+        result.errors.append("Select a known document type before approving.")
     if plan.ambiguities:
         result.errors.append("Clarify unresolved layout questions before approval.")
     source = {k:item[k] for k in ("provider","profile","filename")}
     source["sha256"] = item["digest"]
-    ids = set()
+    ids, originals = set(), set()
     verified = []
     for index,(sheet,rows) in enumerate(tables.items()):
         source["sheet"] = sheet
@@ -102,7 +110,8 @@ def extract(item, tables, config):
                     if rule and count == start:
                         raise ValueError("Empty table.")
                     rule, header, start = rules[n], raw, count
-                    if len(rule.columns) != len(raw) or not any(raw):
+                    if (len(rule.columns) != len(raw) or not any(raw)
+                            or any("date" in kind(v) for v in raw) or summary(raw)):
                         raise ValueError("Header width mismatch.")
                     result.skipped.append((sheet,n+1,"header"))
                     continue
@@ -136,6 +145,10 @@ def extract(item, tables, config):
                     result.skipped.append((sheet,n+1,"preamble"))
                     continue
                 record,balance = transaction(rule, header, raw, n+1, source)
+                identity = tuple(v.strip() for v in raw)
+                if identity in originals:
+                    raise ValueError("Repeated source row requires review.")
+                originals.add(identity)
                 for field_name in ("upi_reference","upi_transaction_id","source_record_id"):
                     ref = getattr(record,field_name)
                     if ref and (field_name,ref) in ids:
@@ -146,6 +159,8 @@ def extract(item, tables, config):
                 if balance is not None and previous is not None and previous+delta != balance:
                     raise ValueError("Running balance mismatch.")
                 if balance is not None:
+                    if previous is not None and "running balance" not in result.checks:
+                        result.checks.append("running balance")
                     previous = balance
                 elif previous is not None:
                     previous += delta
@@ -169,8 +184,9 @@ def extract(item, tables, config):
                 result.checks.append(key)
         verified.append("transaction count" in checks and any(k.startswith("total debit") for k in checks)
                         and any(k.startswith("total credit") for k in checks)
-                        and (plan.document_type!="bank_statement" or {"opening balance","closing balance"}<=checks.keys()))
+                        and (plan.document_type!="bank_statement" or {"opening balance","closing balance"}<=checks.keys())
+                        and plan.document_type!="unknown")
     if not result.records:
         result.errors.append("No transactions extracted.")
-    result.complete = bool(verified) and all(verified) and not result.errors
+    result.complete = bool(verified) and all(verified) and not result.errors and not getattr(tables, "scanned", [])
     return result

@@ -7,12 +7,13 @@ import sqlite3
 import streamlit as st
 
 from src.statement_manager.enrichment import display
+from src.statement_manager.discovery_ui import adaptive, downloads, schema_view
 from src.statement_manager.review_ui import render
 from src.statement_manager.inbox import candidates, receive_local
 from src.statement_manager.pdf_layout import LayoutRequired, PaymentTables, payment_workbook
 from src.statement_manager.providers import recognize, supplementary
 from src.statement_manager.normalize import ALIASES
-from src.statement_manager.schema import defaults_for, detect_header, fingerprint, propose, unresolved
+from src.statement_manager.schema import track_suggestions, defaults_for, detect_header, fingerprint, propose, unresolved
 from src.statement_manager.storage import Archive, PROVIDERS, ROOT, coverage
 
 
@@ -185,6 +186,10 @@ def review(archive: Archive, item: dict) -> None:
         if held:
             st.warning(f"{len(held)} source events retained separately for review.")
             st.dataframe(held, hide_index=True, alt="Source events excluded from payment observations")
+        downloads(archive,item)
+        if st.toggle("Review or correct the imported configuration",key="correct-"+digest):
+            adaptive(archive,item,archive.inspect(digest),show_rows,revision=True)
+            return
         show_rows(archive.records(digest), digest)
         return
     if item["state"] == "Validation failed":
@@ -266,6 +271,10 @@ def review(archive: Archive, item: dict) -> None:
             st.session_state.pop("active_digest", None)
             st.rerun()
         return
+    if getattr(tables, "scanned", []):
+        st.warning("Local OCR was used. Check every extracted value against the scan before importing.")
+    if adaptive(archive,item,tables,show_rows):
+        return
     sheet = st.selectbox("Worksheet or table", list(tables), key=digest + "sheet")
     st.text(sheet)
     if len(tables) > 1:
@@ -344,7 +353,11 @@ st.caption("Local archive  /  Import history  /  Source observations before reco
 try:
     archive = Archive(Path(os.environ.get("STATEMENT_ROOT", ROOT)), os.environ.get("STATEMENT_OWNER", "local"))
     history = archive.history()
-    if st.sidebar.radio("Workspace", ["Statement Manager", "SBI enrichment"], key="workspace") == "SBI enrichment":
+    workspace = st.sidebar.radio("Workspace", ["Statement Manager", "SBI enrichment", "Learned schemas"], key="workspace")
+    if workspace=="Learned schemas":
+        schema_view(archive)
+        st.stop()
+    if workspace=="SBI enrichment":
         render(archive, history, show_rows)
         st.stop()
     with st.sidebar:
@@ -402,7 +415,8 @@ try:
     st.subheader("Inspect a file")
     selected = st.selectbox("Archived statement", list(visible), key="selected",
                             format_func=lambda d: f"{visible[d]['filename']} · {visible[d]['profile']} · {d[:10]}")
-    review(archive, visible[selected])
+    with track_suggestions(archive, selected):
+        review(archive, visible[selected])
 except ValueError as exc:
     st.error(str(exc))
 except (OSError, sqlite3.Error):

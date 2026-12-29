@@ -115,7 +115,13 @@ def describe(tables):
                         samples=[[kind(v) for v in r] for r in rows[n+1:n+4] if not summary(r)]))
         result.append(dict(sheet=i, worksheet=label(name), rows=len(rows), candidates=candidates,
                            empty=blanks[:12], summaries=summaries[:12], repeated=repeated[:12]))
-        structure.append([name, [names_for(rows[c["header"]]) for c in candidates]])
+        if hasattr(tables, "pages"):
+            result[-1]["pages"] = sorted(set(tables.pages))
+            result[-1]["ocr_pages"] = tables.scanned
+        headers = [(c["header"],names_for(rows[c["header"]])) for c in candidates]
+        # Avoid matching unrelated documents solely by sheet name when no
+        # reliable header can be isolated. Avoid reuse in this case.
+        structure.append([name, headers or sha256(json.dumps(rows).encode()).hexdigest()])
     return result, sha256(json.dumps(structure).encode()).hexdigest()
 
 

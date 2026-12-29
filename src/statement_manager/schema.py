@@ -1,4 +1,6 @@
 """Local layout recognition and optional, header-only Ollama assistance."""
+from contextlib import contextmanager
+from contextvars import ContextVar
 from hashlib import sha256
 from http.client import HTTPConnection, HTTPException
 import json
@@ -82,16 +84,39 @@ def propose(headers: list[str], mapping: dict, selected: list[str]) -> dict[str,
         raise ValueError("No usable local suggestion. Check Ollama or map the columns manually.") from None
 
 
+_legacy_usage = ContextVar("legacy_usage",default=None)
+
+
+@contextmanager
+def track_suggestions(archive, digest):
+    """Attribute older header and PDF position requests to their selected file."""
+    calls = []
+    token = _legacy_usage.set(calls)
+    try:
+        yield
+    finally:
+        _legacy_usage.reset(token)
+        if calls:
+            from .workflow import log_run
+            with archive.connect() as db:
+                for entry in calls:
+                    log_run(db,digest,"layout suggestion",None,{},entry)
+
+
 def local_json(prompt, output_format="json", *, model=None, usage=None):
     """One request to the local model with no redirects or remote fallback."""
     model = model or os.getenv("STATEMENT_MODEL", "qwen2.5-coder:3b")
     if not re.fullmatch(r"[a-zA-Z0-9._:/-]{1,100}", model) or "cloud" in model.lower():
         raise ValueError("Choose an installed local Ollama model.")
     started = perf_counter()
+    adaptive = usage is not None
+    if not adaptive and _legacy_usage.get() is not None:
+        usage = {}
+        _legacy_usage.get().append(usage)
     if usage is not None:
         usage.update(model=model, calls=1)
     body = json.dumps({"model": model, "think": False, "prompt": prompt, "stream": False,
-                       "format": output_format, "options": {"temperature": 0, "num_predict": 1536 if usage is not None else 256}})
+                       "format": output_format, "options": {"temperature": 0, "num_predict": 1536 if adaptive else 256}})
     connection = HTTPConnection("127.0.0.1", 11434, timeout=120)
     try:
         connection.request("POST", "/api/generate", body, {"Content-Type": "application/json"})

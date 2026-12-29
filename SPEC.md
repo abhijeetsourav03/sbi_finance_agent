@@ -4,7 +4,7 @@ The Statement Manager stores source observations before reconciliation. The avai
 
 The user chooses a local profile alias, uploads one or more files, checks suggested or manual mappings and confirms each file. Preserve filenames, original bytes and source records. Reject duplicates by SHA-256 within the owner's workspace. Block partial imports and show row errors. Preserve unknown fields as null. Keep currencies limited to INR and integer paise.
 
-The existing Gmail pipeline and original SBI workbooks remain separate. No live model, reconciliation, categorization or publication runs at intake. See [TASKS.md](TASKS.md) for later acceptance criteria.
+The existing Gmail pipeline and original SBI workbooks remain separate. Only explicit user action invokes local discovery. Reconciliation and categorization are separate from import. See [TASKS.md](TASKS.md) for later acceptance criteria.
 
 
 ## Adaptive schema recognition
@@ -26,4 +26,8 @@ Allow explicit local schema assistance for repeated payment PDFs. Supply only ma
 
 ## Processed statement reuse
 
-Reuse validated UPI data by source hash. Keep CSV and Excel records in SQLite and generate extracted workbooks only for PDF and HTML sources. Store extracts under the provider, isolate owners and profiles and exclude processed folders from input discovery. Preserve original statements and consolidate SBI results in the outer processed directory.
+Reuse validated UPI data by source hash. Keep active records in SQLite. Generate an independent normalized workbook for every approved statement, including CSV and Excel. Store extracts under the provider, isolate owners and profiles and exclude processed folders from input discovery. Preserve original statements and consolidate SBI results in the outer processed directory.
+
+## Adaptive document processing
+
+Inspect generic tables, find compatible approved configurations and validate all proposed fields and transformations. Require review before activation, especially for date, signed amount, direction and counterparty semantics. Preserve prior versions and the previous active observations on failure. Restrict executable operations to deterministic Python validators. Distinguish limited evidence from independent financial validation. Preserve unknown values, original source cells and file provenance. Support direct uploads for simple HTML and flat JSON in addition to CSV, XLSX and searchable PDF.

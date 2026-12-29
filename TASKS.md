@@ -44,3 +44,9 @@ Implemented the first SBI reconciliation milestone with rupee display, exact lin
 ## Processed statement reuse
 
 Completed provider-local PDF/HTML extraction and SQLite reuse for CSV/XLSX. Regression tests cover prior workbook recovery, changes, restarts, profile isolation and exclusion of generated files. Initial categorization remains a separate milestone.
+
+## Adaptive document milestone
+
+Completed the first iteration with a baseline, provider-independent structural inspection, local proposals, typed execution, approval and reuse, revisioned outputs and Statement Manager review. The mandatory imported-workbook requirement supersedes the earlier CSV/XLSX export policy. See ADAPTIVE_EXPERIMENT.md for live results and limitations. No changes to Android, Gmail, legacy SBI master generation or AutoGen.
+
+Remaining limits include complex scans, free-form PDF boundaries, unsupported summaries and noisy model interpretation. Scanned document support has only simulated coverage. Categorization is a later milestone.

@@ -170,17 +170,40 @@ class PDFTables(dict):
     """Page number for every merged logical grid row, including the header."""
 
 
+def _ocr_grid(page):
+    """Only accept unambiguous delimited text from local OCR, pending human review."""
+    if not page.get_images() or page.rect.width * page.rect.height > 2_000_000:
+        raise FormatError("No supported scan found. Use a searchable PDF.")
+    try:
+        textpage = page.get_textpage_ocr(language="eng", dpi=240, full=True)
+        lines = [v.strip() for v in page.get_text("text", textpage=textpage).splitlines() if v.strip()]
+    except (RuntimeError, OSError, ValueError):
+        raise FormatError("Local OCR unavailable. Install Tesseract English data or supply a searchable PDF.") from None
+    for delimiter in ("|", "\t", ";"):
+        cells = [[c.strip() for c in row] for row in csv.reader(lines, delimiter=delimiter)]
+        if len(cells)>1 and len(cells[0])>=3 and all(len(r)==len(cells[0]) for r in cells):
+            return cells
+    raise FormatError("Local OCR could not isolate a consistent table. Review the scan.")
+
+
 def pdf_tables(data: bytes) -> dict[str, Table]:
     """Require one consistent, text-based table per page. Never infer free-form rows."""
     import pymupdf
 
-    rows, pages = [], []
+    rows, pages, scanned = [], [], []
     with PDF_LOCK, pymupdf.open(stream=data, filetype="pdf") as doc:
         if doc.needs_pass or len(doc) > 100:
             raise FormatError("Use an unlocked text PDF of at most 100 pages.")
         for page in doc:
             if not page.get_text().strip():
-                raise FormatError(f"Page {page.number+1} needs local OCR. Supply a searchable PDF.")
+                table = _ocr_grid(page)
+                if rows and table[0]!=rows[0]:
+                    raise FormatError("Inconsistent OCR headers.")
+                values = table[1:] if rows else table
+                rows.extend(values)
+                pages.extend([page.number+1]*len(values))
+                scanned.append(page.number+1)
+                continue
             found = page.find_tables().tables
             if len(found) != 1:
                 raise FormatError(f"Page {page.number + 1} needs one table. Try CSV or XLSX.")
@@ -218,6 +241,7 @@ def pdf_tables(data: bytes) -> dict[str, Table]:
             pages.extend([page.number+1]*len(values))
     tables = PDFTables({"PDF table": bounded(rows)})
     tables.pages = pages
+    tables.scanned = scanned
     return tables
 
 

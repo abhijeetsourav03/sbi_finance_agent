@@ -274,10 +274,20 @@ class Archive:
             item = dict(db.execute("SELECT * FROM imports WHERE digest=?", (digest,)).fetchone())
             from .processed import publish
             from .workflow import log_run
+            version = 1
+            if not config.get("adapter"):
+                saved = db.execute("""SELECT version,config FROM layouts WHERE provider=? AND profile=?
+                     AND suffix=? AND signature=? ORDER BY version DESC LIMIT 1""",
+                     (*self._scope(item),fingerprint(rows[config["header"]]))).fetchone()
+                if saved:
+                    names = names_for(rows[config["header"]])
+                    mapping = {k:names[i] for k,i in config["mapping"].items()}
+                    if json.loads(saved["config"])==dict(mapping=mapping,order=config["order"],unit=config["unit"]):
+                        version = saved["version"]
             output = publish(db, self, dict(item, kind="import"),
-                             [r.model_dump(mode="json") for r in records], tables=tables)
+                             [r.model_dump(mode="json") for r in records], tables=tables, version=version)
             log_run(db, digest, "import", config, dict(count=len(records), validation="limited",
-                    review=len(config.get("review", {}))), {}, 1, output.name)
+                    review=len(config.get("review", {}))), {}, version, output.name)
             days = [r.transaction_date for r in records]
             db.execute("""UPDATE imports SET state='Imported',errors=NULL,n=?,first_day=?,last_day=?
                           WHERE digest=?""", (len(records), min(days).isoformat(), max(days).isoformat(), digest))

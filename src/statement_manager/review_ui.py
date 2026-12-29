@@ -1,5 +1,6 @@
 """Local enrichment workspace. Manual decisions are scoped to the selected inputs."""
 from hashlib import sha256
+import json
 from zipfile import BadZipFile
 
 import streamlit as st
@@ -16,7 +17,10 @@ from .storage import PROVIDERS, identity
 def sources(archive, history):
     files = {}
     for r in history:
-        if r["state"] == "Imported" and PROVIDERS[r["provider"]].startswith("upi/"):
+        if r["state"] != "Imported":
+            continue
+        doc_type = json.loads(r.get("config") or "{}").get("document_type")
+        if doc_type=="upi_statement" or (not doc_type and PROVIDERS[r["provider"]].startswith("upi/")):
             label = f'{r["provider"]} / {r["profile"]} / {r["filename"]} / {r["digest"][:12]}'
             files[label] = r["digest"]
     for provider in PROVIDERS:
@@ -64,7 +68,12 @@ def render(archive, history, show_rows):
             activity = []
             records = collect(archive, {name: files[name] for name in names}, ask_pdf=ask_pdf, activity=activity)
             scope = sha256(data)
-            scope.update(repr((account, sorted(names), sorted({o["sha256"] for o in records}))).encode())
+            digests = {o["sha256"] for o in records}
+            scope.update(repr((account, sorted(names), sorted(digests))).encode())
+            # Revised extraction rules can change the meaning of a source row.
+            for item in history:
+                if item["digest"] in digests and "schema_version" in (item["config"] or ""):
+                    scope.update(item["config"].encode())
             state.run_data = bank, records, scope.hexdigest(), activity
             if ask_pdf:
                 st.rerun()

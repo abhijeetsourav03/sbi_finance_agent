@@ -34,4 +34,11 @@ The UPI payment blocks table retains the timestamp, amount in INR, direction, or
 
 ## Processed statement reuse
 
-folder_tables stores folder CSV/XLSX records as normalized JSON with integer paise. Its key combines source digest, provider and version in the local owner's database. It records filename, count, payload checksum and creation time. Imported tabular statements use observations. processed_statements registers PDF/HTML workbook names and checksums per original digest, provider, profile, origin kind and version. Extracted workbooks display rupees.
+folder_tables stores folder CSV/XLSX records as normalized JSON with integer paise. Its key combines source digest, provider and version in the local owner's database. It records filename, count, payload checksum and creation time. Imported tabular statements use observations. processed_statements registers normalized import and PDF/HTML extraction workbook names and checksums per original digest, provider, profile, origin kind and version. Extracted workbooks display rupees.
+
+## Adaptive imports
+
+- document_schemas stores each approved plan by provider, profile, suffix, structure signature and revision. The plan contains schema_version, document_type, provider, source_format, currency, tables and ambiguities. The revision increases when approved settings change. The grammar version is independent. Creation, last use and validation statistics are recorded.
+- processing_runs records source digest, event, plan, metrics, statistics, version and workbook name. Preview, review, approval, import and reprocess events preserve the history of corrections. Calls, latency and Ollama token counts apply to discovery where available. Review counts are validation issues, which can include summary mismatches.
+- Multi-table imports use contiguous internal source keys. Observation JSON keeps the source sheet and one-based row within that sheet. Source fields in Excel retains original cells, table and row, including unmapped metadata, plus page numbers for PDF grids. Provider-specific payment blocks retain the page in their original projected fields.
+- Normalized payments stores decimal rupees, references as text and original SHA-256. Extraction carries revision and validation status. CSV contains the standard fields, rupee amount and revision. Excel preserves auxiliary metadata.

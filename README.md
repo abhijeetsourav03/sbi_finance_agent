@@ -2,6 +2,18 @@
 
 ## Phase 2.1 Statement Manager
 
+### Adaptive document review
+
+Use the [startup command](#startup-and-import) below. Upload a synthetic or local statement, choose the provider and profile and select the file in import history. Use **Other** for an unfamiliar provider. A provider selection supplies provenance. Check the proposed document type and provider against the source.
+
+1. For an unfamiliar table, enable **Adaptive document review**. Inspect the worksheet labels, proposed headers and masked sample shapes. Approved layouts are tried locally first.
+2. If needed, choose an installed Ollama model and **Discover with local Ollama**. The default model comes from STATEMENT_MODEL or qwen2.5-coder:3b. Only loopback is supported. Keep clarifications free of personal details. Discovery is explicit and manual settings remain available.
+3. Review each column, including positive versus negative amounts, date order, currency unit and the rows outside the table. **Correct extraction settings** accepts versioned JSON. Indices start at zero. Use extra for unmapped columns. Clear ambiguities only after resolving them. Never infer a sign convention from a credit or debit total alone.
+4. Compare the preview with the original, confirm the sign convention when applicable and choose **Approve layout and import**. A limited result lacks some independent evidence. An error blocks approval. The original file stays archived.
+5. Open **Learned schemas** for versions, validation and usage. Download the normalized Excel or CSV in import history. To correct an active import use **Review or correct the imported configuration**. A successful replacement preserves earlier workbooks and configuration versions.
+
+The [baseline](ADAPTIVE_BASELINE.md) and [live experiment](ADAPTIVE_EXPERIMENT.md) describe measured results. Run the synthetic experiment with .\.venv\Scripts\python.exe adaptive_experiment.py. It simulates a reviewer and never uses your statements.
+
 ### SBI enrichment
 
 Start the app with the command below and select **SBI enrichment** in the sidebar. The local workspace offers data/processed/sbi_master_transactions.xlsx. Other workspaces require an uploaded master. Select one copy of each UPI export for the account. Choose imported files for named profiles or recognized folder files for comparison without creating an import. Skip ancillary Takeout CSVs. Confirm the account selection and click **Compare transactions**.
@@ -16,7 +28,7 @@ If the app reports an invalid amount, check the indicated row and debit, credit 
 
 Select the original file or its imported entry. **Processed statements** shows the source, storage method, reuse status, record count and any generated workbook path.
 
-- CSV and XLSX statements are mapped directly. Their normalized records stay in the owner's SQLite database. No extra workbook is created.
+- Every confirmed import, including CSV and XLSX, creates a separate normalized Excel workbook under the provider processed folder. A folder-only CSV or XLSX comparison uses SQLite without creating an import.
 - PDF and HTML statements produce a verified workbook in the provider's processed folder, for example data/statement_manager/upi/google_pay/processed/. Owner and profile subfolders keep extractions separate. The source picker skips processed folders.
 - The application checks the source SHA-256 and reuses validated records across restarts. Changed input is processed again. Missing or edited extracted workbooks are rebuilt from approved records or the original source. The outer data/processed directory is for consolidated SBI outputs.
 
@@ -76,9 +88,9 @@ Set a separate workspace before launching the command above with `$env:STATEMENT
 
 ### Accepted formats
 
-UTF-8 CSV, XLSX and simple text PDFs with a consistent single table per page. Scanned, password-protected or complex documents need a different export. The generic reader requires a date plus either direction and positive amount or separate debit and credit columns. Date order supports ISO, DMY and MDY with optional 24-hour time. Amounts must be INR with up to two decimals or integer paise. Maximum upload is 20 MB per file, 50,000 rows, 150 columns and one million cells per table. Provider readers cover only the export layouts described above.
+UTF-8 CSV, XLSX, simple HTML tables, flat JSON arrays and simple text PDFs with a consistent single table per page. Direct upload is available for JSON. Adaptive review also supports signed amounts. Image-only pages can attempt local English OCR for clearly delimited tables when Tesseract data is installed. Complex scans, encrypted files and unstructured pages need a different export. The generic reader requires a date plus either direction and positive amount or separate debit and credit columns. Date order supports ISO, DMY and MDY with optional 24-hour time. Amounts must be INR with up to two decimals or integer paise. Maximum upload is 20 MB per file, 50,000 rows, 150 columns and one million cells per table. Provider readers cover only the export layouts described above.
 
-Run the synthetic suite with `.\.venv\Scripts\python.exe -m pytest tests/test_statement_manager.py tests/test_schema.py tests/test_provider_exports.py -q`. See [the audit and plan](TASKS.md) and [handover](PROJECT_HANDOVER.md).
+Run the synthetic suite with `.\.venv\Scripts\python.exe -m pytest tests -q`. See [the audit and plan](TASKS.md) and [handover](PROJECT_HANDOVER.md).
 
 ## Legacy Gmail and SBI pipeline
 
