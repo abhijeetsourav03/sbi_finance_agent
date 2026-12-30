@@ -1,0 +1,90 @@
+"""Read-only evidence for human review. Never produces matches or labels."""
+from hashlib import sha256
+
+from .formats import read_tables
+from .inbox import candidates
+from .storage import PROVIDERS
+from .enrichment import account_suffix, day, hold, identifiers, money, refs, rupees
+
+
+def bank_values(row):
+    return {name: rupees(money(value)) if name in ("debit", "credit", "balance") and value else value
+            for name, value in row.items()}
+
+
+def context_for(result, key, records, account=""):
+    row = result.bank[key]
+    date = day(row["date"])
+    amount = money(row["debit"]) or money(row["credit"])
+    direction = "debit" if money(row["debit"]) else "credit"
+    numbers = refs(row["details"]) | refs(row["reference"])
+    linked = {o["observation_id"]: k for k, (i, _, _) in result.links.items() for o in result.sources[i]}
+    candidates = {o["observation_id"] for i in result.choices.get(key, {}) for o in result.sources[i]}
+
+    def overlap(other_date, other_amount, other_refs):
+        reasons = []
+        if numbers & other_refs:
+            reasons.append("Shared reference")
+        if date == other_date and amount == other_amount:
+            reasons.append("Same date and amount")
+        return reasons
+
+    bank_rows, payments = [], []
+    for k, other in result.bank.items():
+        if k == key:
+            continue
+        why = overlap(day(other["date"]), money(other["debit"]) or money(other["credit"]),
+                      refs(other["details"]) | refs(other["reference"]))
+        if why:
+            bank_rows.append({"Shown because": ", ".join(why), **bank_values(other),
+                              "Your category": result.categories.get(k)})
+    for obs in records:
+        suffix = account_suffix(obs["payment_method"] or "")
+        if account and suffix and account != suffix:
+            continue
+        i = obs["observation_id"]
+        other_refs = identifiers(obs)
+        why = overlap(obs["transaction_date"], obs["amount_paise"], other_refs)
+        if linked.get(i) == key:
+            relation = result.status(key)
+            why.insert(0, result.links[key][2])
+        elif i in candidates:
+            relation = "Unconfirmed candidate"
+        elif why:
+            relation = "Context only"
+        else:
+            continue
+        differences = []
+        if obs["direction"] != direction:
+            differences.append("Different direction")
+        if numbers and other_refs and not numbers & other_refs:
+            differences.append("Different reference")
+        if i in linked and linked[i] != key:
+            differences.append("Linked to another SBI row")
+        if reason := hold(obs):
+            differences.append(reason)
+        payments.append({"Relation": relation, "Transaction Details": obs["narration"],
+                         "Amount": rupees(obs["amount_paise"]), "Direction": obs["direction"],
+                         "Shown because": ", ".join(why), "Checks": ", ".join(differences),
+                         **{k: v for k, v in obs.items() if k not in ("amount_paise", "direction", "narration")}})
+    return bank_rows, payments
+
+
+def folder_cells(archive, payment):
+    """Only inspect the same verified local source, without asking a model."""
+    provider = payment["provider"]
+    for relative in candidates(archive, provider):
+        if relative.name != payment["filename"]:
+            continue
+        path = archive.root / PROVIDERS[provider] / relative
+        if path.stat().st_size > 20 * 1024**2:
+            continue
+        data = path.read_bytes()
+        if sha256(data).hexdigest() != payment["sha256"]:
+            continue
+        tables = read_tables(provider, relative.name, data, ask_pdf=False)
+        rows = tables.get(payment["sheet"], [])
+        number = payment["row_number"]
+        if 1 <= number <= len(rows):
+            return rows[number-1]
+    raise ValueError("Source row unavailable.")

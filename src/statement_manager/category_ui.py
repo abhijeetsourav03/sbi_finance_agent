@@ -4,25 +4,14 @@ from hashlib import sha256
 import streamlit as st
 
 from .categories import assign, assign_split, category_parts, groups, paytm_details, split_amounts
-from .enrichment import day, money, rupees, refund_reference
+from .context import bank_values, context_for, folder_cells
+from .enrichment import day, money, rupees
 
 
 def descriptions(result, link, obs):
     details = paytm_details(result, link[0]) if link else []
-    return {"Transaction Details": " | ".join(details) or obs.get("narration"),
+    return {"Transaction Details": " | ".join(details) or obs.get("narration") or "",
             "Payment notes": obs.get("notes") or ""}
-
-
-def review_detail(result, k, obs):
-    fields = descriptions(result, result.links.get(k), obs)
-    if k not in result.links and refund_reference(result.bank[k]):
-        options = result.choices.get(k, {})
-        if options:
-            names = [result.sources[i][0]["narration"] for i in options]
-            fields["Transaction Details"] = "Unconfirmed: " + " / ".join(names)
-        else:
-            fields["Transaction Details"] = "Possible refund (SBI REF). No matching UPI credit found."
-    return fields
 
 
 def payment_label(row):
@@ -32,19 +21,47 @@ def payment_label(row):
     return f'{row["Date"]} / {row["Amount"]} / {text} / SBI ID {row["SBI ID"]}'
 
 
-def show_descriptions(rows, token):
-    if not any(r["Transaction Details"] or r["Payment notes"] for r in rows.values()):
-        return
+def show_evidence(archive, result, records, account, rows, token):
     key = next(iter(rows))
     if len(rows) > 1:
-        key = st.selectbox("Read full payment description", list(rows), key="description-"+token,
+        key = st.selectbox("Inspect transaction evidence", list(rows), key="description-"+token,
                            format_func=lambda k: payment_label(rows[k]),
-                           help="Inspect one payment without changing the selection for categorization.")
+                           help="Inspecting one payment leaves the category selection unchanged.")
     record = rows[key]
     for field in ("Transaction Details", "Payment notes"):
         if record[field]:
             st.caption(field)
             st.text(record[field], width="stretch")
+    with st.expander("Transaction evidence", expanded=key not in result.links):
+        bank = result.bank[key]
+        st.text(f"SBI ID {key} / {result.status(key)}")
+        st.text(bank["details"], width="stretch")
+        st.json(bank_values(bank), expanded=False)
+        other, payments = context_for(result, key, records, account)
+        st.caption("Other rows may share a reference or the same date and amount. "
+                   "Context alone does not establish a match or category.")
+        if payments:
+            st.dataframe(payments, hide_index=True, alt="Linked, candidate and contextual UPI records")
+            def label(i):
+                r = payments[i]
+                return f"{r['Relation']} / {r['provider']} / {r['Direction']} / {r['Amount']} / {r['Transaction Details'] or r['row_number']}"
+            choice = st.selectbox("Inspect UPI source record", range(len(payments)), format_func=label,
+                                  key=f"source-{token}-{key}")
+            payment = payments[choice]
+            st.json(payment, expanded=False)
+            cells = archive.source_cells(payment["observation_id"])
+            if cells is None and st.button("Read original folder row", key="raw-"+payment["observation_id"]):
+                try:
+                    cells = folder_cells(archive, payment)
+                except (OSError, ValueError):
+                    st.warning("Could not verify the source row. Check the original file and row number shown above.")
+            if cells is not None:
+                st.caption("Original cells in source order")
+                st.json(cells, expanded=False)
+        else:
+            st.caption("No related UPI records in the current selection.")
+        if other:
+            st.dataframe(other, hide_index=True, alt="Other SBI rows sharing a reference or date and amount")
 
 
 def review_split(archive, result, labels, token, selected, amounts, rows):
@@ -102,7 +119,7 @@ def review_split(archive, result, labels, token, selected, amounts, rows):
         st.rerun()
 
 
-def review_categories(archive, result, labels, scope):
+def review_categories(archive, result, labels, scope, records, account):
     st.subheader("Categorize similar transactions")
     st.caption(f"{len(result.categories):,} of {len(result.bank):,} SBI rows categorized. "
                "Only selected rows change. Future payments stay unassigned.")
@@ -152,9 +169,6 @@ def review_categories(archive, result, labels, scope):
 
     group = st.selectbox("Similar transactions", list(choices), format_func=describe)
     ids = choices[group]
-    if group[1] == "Possible refund":
-        st.info("SBI marks this credit UPI/REF. Verify any candidate in Review possible matches before "
-                "using its description. A debit of the same amount alone cannot identify the refund.")
     summary, amounts = [], {}
     for k in ids:
         row = result.bank[k]
@@ -162,7 +176,7 @@ def review_categories(archive, result, labels, scope):
         link = result.links.get(k)
         obs = result.combined(link[0]) if link else {}
         summary.append({"Date": day(row["date"]), "Amount": rupees(amounts[k]),
-                        **review_detail(result, k, obs), "SBI ID": k,
+                        **descriptions(result, link, obs), "SBI ID": k,
                         "Suggestion": result.suggestions.get(k), "Reason": result.reasons.get(k),
                         "Provider tag": obs.get("provider_tag"), "Your category": result.categories.get(k),
                         "Match": result.status(k), "Merchant": obs.get("merchant"),
@@ -173,7 +187,7 @@ def review_categories(archive, result, labels, scope):
     st.dataframe(summary, hide_index=True, alt="SBI movements and linked details for this group")
     token = sha256(repr((scope, group, ids, [result.categories.get(k) for k in ids])).encode()).hexdigest()
     by_id = {r["SBI ID"]: r for r in summary}
-    show_descriptions(by_id, token)
+    show_evidence(archive, result, records, account, by_id, token)
     defaults = [k for k in ids if k not in result.categories]
     selected = st.multiselect("Apply to these SBI rows", ids, default=defaults, key="pick-"+token,
                               format_func=lambda k: payment_label(by_id[k]))

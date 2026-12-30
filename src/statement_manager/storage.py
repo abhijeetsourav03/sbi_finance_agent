@@ -308,6 +308,14 @@ class Archive:
                     for n, cells in db.execute("SELECT row_number,cells FROM source_rows WHERE digest=? ORDER BY row_number",
                                                (digest,)) if str(n) in reasons]
 
+    def source_cells(self, observation_id):
+        """Resolve the stored row key, including across adaptive multi-sheet imports."""
+        with self.connect() as db:
+            row = db.execute("""SELECT s.cells FROM observations o JOIN source_rows s
+                ON o.digest=s.digest AND o.row_number=s.row_number WHERE o.id=?""",
+                (observation_id,)).fetchone()
+        return json.loads(row[0]) if row else None
+
     def records(self, digest: str) -> list[dict]:
         with self.connect() as db:
             rows = [json.loads(r[0]) for r in db.execute(

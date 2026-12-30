@@ -100,7 +100,24 @@ def render(archive, history, show_rows):
         st.info(f"Resolved Excel precision artifacts in {len(bank.corrected_cells):,} SBI cells. "
                 "See the Validation Report for row numbers and fields.")
     decisions = archive.decisions(scope)
-    result = reconcile(bank, records, decisions, account)
+    try:
+        result = reconcile(bank, records, decisions, account)
+    except ValueError:
+        if not decisions:
+            raise
+        # Older comparisons may include manual links that are no longer eligible.
+        result = reconcile(bank, records, account=account)
+        stale = [k for k, i in decisions.items() if i not in result.choices.get(k, {})]
+        if not stale:
+            raise
+        result = reconcile(bank, records, {k: i for k, i in decisions.items() if k not in stale}, account)
+        st.warning("These previous confirmations no longer pass matching checks and are excluded from "
+                   "this comparison. Your saved categories are unchanged.")
+        for k in stale:
+            st.text(f"SBI ID {k} / {bank[k]['details']}")
+            if st.button("Remove this confirmation", key=f"remove-{scope}-{k}"):
+                archive.decide(scope, decisions, k, None)
+                st.rerun()
     labels = load_categories(archive, result)
     for col, label in zip(st.columns(6), ["SBI rows", "Exact", "Confirmed", "Probable", "Ambiguous", "Unmatched"]):
         col.metric(label, len(bank) if label == "SBI rows" else result.counts[label])
@@ -136,7 +153,7 @@ def render(archive, history, show_rows):
                        "Only the SBI amount counts.")
             show_rows([comparison_row(o, SBI_ID=k, Differences=", ".join(result.differences(i)))
                        for k, i in multiple for o in result.sources[i]], "combined")
-    review_categories(archive, result, labels, scope)
+    review_categories(archive, result, labels, scope, records, account)
     with st.expander("Inspect SBI ledger and linked evidence"):
         render_ledger(result, scope)
     st.info("Confirmations are saved locally for this owner, workbook, account filter and source selection.")

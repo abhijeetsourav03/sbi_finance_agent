@@ -4,7 +4,7 @@ from hashlib import sha256
 import json
 import re
 
-from .enrichment import day, money, refund_reference
+from .enrichment import day, money, refs
 from .normalize import paise
 
 
@@ -113,8 +113,6 @@ def group_key(result, key):
             value = " ".join((linked.get(field) or "").casefold().split())
             if value:
                 return side, field, value
-    if ref := refund_reference(row):
-        return side, "Possible refund", f"{day(row['date'])} / ref ending {ref[-4:]} / {key}"
     text = row["details"].casefold()
     # Collapse varying numeric bank references, retaining the actual payee text.
     text = " ".join(re.sub(r"\b\d{8,}\b", " ", text).split())
@@ -124,6 +122,9 @@ def group_key(result, key):
     narration = " ".join(re.sub(r"\b\d{8,}\b", " ", (linked.get("narration") or "").casefold()).split())
     if any(ch.isalpha() for ch in re.sub(r"\b(?:upi|payment|paid|to|from|received|sent|transfer)\b", "", narration)):
         return side, "Payment description", narration
+    # Stripping references can leave identical bank boilerplate for unrelated movements.
+    if refs(row["details"]) or row["reference"].strip():
+        return side, "Individual", f"{day(row['date'])} / {key}"
     meaningful = re.sub(r"\b(?:upi|dr|cr|dep|wdl|tfr|transfer|payment)\b", "", text, flags=re.I)
     if not any(ch.isalpha() for ch in meaningful):
         return side, "Individual", key

@@ -43,6 +43,8 @@ def test_paytm(store):
     assert len(list((store.root / "upi/paytm/processed").rglob("*.xlsx"))) == 1
     assert not (store.root / "processed").exists()
     assert row["sheet"] == "Details" and row["upi_reference"] == "001234567890"
+    assert store.source_cells(row["observation_id"])[2] == "Paid to Example"
+    assert Archive(store.root, "other").source_cells(row["observation_id"]) is None
     assert [h["Row"] for h in held] == [3, 4]
 
 

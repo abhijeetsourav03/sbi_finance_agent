@@ -394,11 +394,15 @@ def test_tagged_review_in_app(tmp_path, monkeypatch):
     assert not row[headers.index("Your category")] and row[headers.index("Suggested category")] == "Travel"
     app.toggle[0].set_value(True).run()
     assert {"Paid to Bengaluru metro", "Office commute"} <= {t.value for t in app.text}
-    assert "UPI/DR/000123456789" not in {t.value for t in app.text}
+    panel = next(e for e in app.expander if e.label == "Transaction evidence")
+    assert "UPI/DR/000123456789" in {t.value for t in panel.text}
+    next(b for b in app.button if b.label == "Read original folder row").click().run()
+    assert any(c.value == "Original cells in source order" for c in app.caption)
     assert any("Paid to Bengaluru metro" in option for s in app.selectbox
                if s.label == "Similar transactions" for option in s.options)
     tables = [frame.value for frame in app.dataframe if "Transaction Details" in frame.value.columns]
-    assert len(tables) == 2
+    assert len(tables) == 3
+    assert next(t for t in tables if "Relation" in t.columns)["Relation"].tolist() == ["Exact"]
     for table in tables:
         assert "SBI description" not in table.columns
         assert table["Transaction Details"].tolist() == ["Paid to Bengaluru metro"]
@@ -475,7 +479,8 @@ def test_split_group_ui_preserves_exception(tmp_path, monkeypatch):
     app.checkbox[0].check().run()
     app.button[0].click().run()
     app.toggle[0].set_value(True).run()
-    assert not any(s.label == "Read full payment description" for s in app.selectbox)
+    next(s for s in app.selectbox if s.label == "Inspect transaction evidence").select_index(1).run()
+    assert any(t.value == "UPI/DR/000123456783/Store/Bank" for t in app.text)
     picker = next(m for m in app.multiselect if m.label.startswith("Apply to"))
     assert len(picker.value) == 3
     picker.unselect("2").run()
@@ -523,35 +528,45 @@ def test_paytm_details_drive_groups_across_sources():
     assert len(groups(reconcile(bank, [a, b]))) == 2
 
 
-def test_partial_refund_with_original_reference_requires_confirmation():
-    from src.statement_manager.category_ui import review_detail
+def test_context_does_not_convert_coincidences_into_links():
+    from src.statement_manager.context import context_for
+    from src.statement_manager.categories import suggest_categories
     bank = master(sample(2))
     bank["1"].update(details="UPI/REF/000123456789/CR", debit="", credit="5.00", balance="94.91")
     payment = observation(provider="Paytm", narration="Paid to Sample Shop")
-    refund = observation("b", provider="Paytm", direction="credit", amount_paise=500,
+    credit = observation("b", provider="Paytm", direction="credit", amount_paise=500,
                          narration="Refund from Sample Shop", upi_reference="123456789012")
-    result = reconcile(bank, [payment, refund])
-    assert result.counts == {"Exact": 1, "Probable": 1}
-    assert review_detail(result, "1", {})["Transaction Details"] == "Unconfirmed: Refund from Sample Shop"
-    headers, _, credit = excel_tables(workbook(result))["Enriched Transactions"]
-    assert not credit[headers.index("UPI description")]
-    confirmed = reconcile(bank, [payment, refund], {"1":"b"})
-    assert confirmed.status("1") == "Confirmed"
-    assert confirmed.combined("b")["narration"] == "Refund from Sample Shop"
-    summary = dict(excel_tables(workbook(confirmed))["Reconciliation Summary"])
-    assert Decimal(summary["Debit"]) == Decimal("10.09") and Decimal(summary["Credit"]) == Decimal("5.00")
-    for change in [dict(status="pending"), dict(amount_paise=501), dict(direction="debit"),
-                   dict(narration="Refund from Other"), dict(profile="other"),
-                   dict(payment_method="UPI Lite"), dict(transaction_date="2025-01-02")]:
-        assert reconcile(bank, [payment, refund | change]).status("1") == "Unmatched"
+    unrelated = observation("c", amount_paise=600, upi_reference="123456789013")
+    excluded = observation("d", amount_paise=500, payment_method="SBI xxxx9999")
+    records = [payment, credit, unrelated, excluded]
+    result = reconcile(bank, records, account="1234")
+    suggest_categories(result)
+    assert result.counts == {"Exact": 1, "Unmatched": 1}
+    assert "1" not in result.suggestions
+    others, evidence = context_for(result, "1", records, "1234")
+    assert len(others) == 1 and others[0]["Shown because"] == "Shared reference"
+    assert [o["Relation"] for o in evidence] == ["Context only", "Context only"]
+    assert "Different direction" in evidence[0]["Checks"]
+    assert "Different reference" in evidence[1]["Checks"]
+    assert evidence[1]["Transaction Details"] == credit["narration"]
+    headers, _, saved = excel_tables(workbook(result))["Enriched Transactions"]
+    assert not saved[headers.index("UPI description")]
 
 
-def test_unverified_refund_credits_stay_separate():
+def test_distinct_references_do_not_imply_a_shared_purpose():
     from src.statement_manager.categories import groups
-    from src.statement_manager.category_ui import review_detail
     bank = master(sample(2))
     for k, row in bank.items():
         row.update(details=f"UPI/REF/00012345678{k}/CR", debit="", credit="10.09")
     result = reconcile(bank, [observation()])
-    assert result.counts == {"Unmatched": 2} and len(groups(result)) == 2
-    assert "No matching UPI credit" in review_detail(result, "0", {})["Transaction Details"]
+    assert len(groups(result)) == 2
+
+
+def test_review_context_distinguishes_candidates_from_links():
+    from src.statement_manager.context import context_for
+    bank = master(sample())
+    items = [observation(upi_reference=None)]
+    for approved, expected in [({}, "Unconfirmed candidate"), ({"0":"a"}, "Confirmed")]:
+        result = reconcile(bank, items, approved)
+        _, evidence = context_for(result, "0", items)
+        assert evidence[0]["Relation"] == expected

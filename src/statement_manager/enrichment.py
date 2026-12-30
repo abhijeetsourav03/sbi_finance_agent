@@ -114,56 +114,6 @@ def account_suffix(value):
     return found[1] if found else None
 
 
-def refund_reference(row):
-    """A REF credit may cite the original debit, not the app's refund ID."""
-    match = re.search(r"\bUPI/REF/(\d{12})/CR\b", row["details"], re.I)
-    return match[1] if match and money(row["credit"]) > 0 else None
-
-
-def refund_candidate(obs):
-    if obs["direction"] != "credit" or not identifiers(obs):
-        return False
-    text = obs.get("narration") or ""
-    if not re.fullmatch(r"refund from\s+.+", text.strip(), re.I):
-        return False
-    # Apply all other status and instrument exclusions to the remaining text.
-    return not hold(dict(obs, narration=text.strip()[6:]))
-
-
-def add_refund_choices(bank, observations, sources, links, refunds, edges):
-    """Only offer a human decision. Never assign a refund to a debit."""
-    purchases = defaultdict(list)
-    for k, (i, _, _) in links.items():
-        if money(bank[k]["debit"]) <= 0:
-            continue
-        for obs in sources[i]:
-            for ref in identifiers(obs):
-                purchases[ref].append((bank[k], obs))
-    for k, row in bank.items():
-        ref = refund_reference(row)
-        if not ref or k in links:
-            continue
-        amount, posted = money(row["credit"]), day(row["date"])
-        for i in refunds[posted, amount]:
-            refund = observations[i]
-            if ref in identifiers(refund):
-                edges[k][i] = "Possible refund. Same reference, date, amount and credit direction."
-                continue
-            party = " ".join(refund["narration"].casefold().split()).removeprefix("refund from ")
-            for original, payment in purchases[ref]:
-                if (day(original["date"]) > posted or amount > money(original["debit"])
-                        or payment["provider"] != refund["provider"] or payment["profile"] != refund["profile"]
-                        or " ".join((payment["narration"] or "").casefold().split()) != "paid to " + party):
-                    continue
-                suffixes = {account_suffix(o["payment_method"] or "") for o in (payment, refund)}
-                if None not in suffixes and len(suffixes) > 1:
-                    continue
-                edges[k][i] = (f"Possible refund. SBI cites the {rupees(money(original['debit']))} debit "
-                               f"on {day(original['date'])}. Merchant, refund date and amount agree. "
-                               "The refund has a different UPI reference.")
-                break
-
-
 def hold(obs):
     if (obs["status"] or "").strip().lower() not in ("", "success", "successful", "completed", "paid"):
         return "Check status"
@@ -226,16 +176,11 @@ def reconcile(bank, records, approved=None, account=""):
     if len(observations) != len(records):
         raise ValueError("Select each source observation once.")
     sources, representative = {}, {}
-    refunds = defaultdict(list)
     clusters = defaultdict(list)
     by_day = defaultdict(lambda: defaultdict(list))
     for i, o in observations.items():
         suffix = account_suffix(o["payment_method"] or "")
         if account and suffix and suffix != account:
-            continue
-        if refund_candidate(o):
-            refunds[o["transaction_date"], o["amount_paise"]].append(i)
-            sources[i] = [o]
             continue
         if hold(o):
             continue
@@ -262,7 +207,7 @@ def reconcile(bank, records, approved=None, account=""):
     exact, edges = defaultdict(list), defaultdict(dict)
     for k, row in bank.items():
         text = (row["details"] + " " + row["reference"]).lower()
-        if refund_reference(row) or re.search(r"revers|refund|\brev\b|upi[ -]?lite|wallet", text):
+        if re.search(r"revers|refund|\brev\b|upi[ -]?lite|wallet", text):
             continue
         debit = money(row["debit"])
         bucket = by_day[day(row["date"])]
@@ -291,7 +236,6 @@ def reconcile(bank, records, approved=None, account=""):
     frequency = Counter(i for ids in exact.values() for i in ids)
     links = {k: (ids[0], "Exact", edges[k][ids[0]]) for k, ids in exact.items()
              if len(ids) == 1 and frequency[ids[0]] == 1}
-    add_refund_choices(bank, observations, sources, links, refunds, edges)
     used = {v[0] for v in links.values()}
     for k, i in (approved or {}).items():
         i = representative.get(i, i)

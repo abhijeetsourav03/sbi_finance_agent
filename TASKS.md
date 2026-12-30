@@ -72,3 +72,7 @@ Added a rupee threshold for selected payments, selectable equality handling and 
 ## Payment details and refund matching
 
 Prioritized Paytm Transaction Details in the review tables and groups. Added manual verification of UPI/REF credits, including partial refunds whose app reference differs from the original debit. Preserved the SBI master, one row per movement and user confirmation requirements.
+
+## Human interpretation during category review
+
+Supersedes the special refund matching path. Removed purpose-specific refund inference and added general evidence inspection with full SBI records, individual UPI source rows, overlap reasons and discrepancies. Contextual rows never create ledger links or suggestions.

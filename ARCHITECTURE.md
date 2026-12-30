@@ -71,8 +71,8 @@ Basic mapping and adaptive discovery use bounded masked examples. Adaptive plans
 
 After comparison, suggest_categories evaluates each unapproved movement using linked provider tags and consistent approved labels within the same direction and similarity group in this comparison. A consistent approved example can refine a matching broad tag. Conflicts and uncertain links remain for manual review. Suggestions never feed further suggestions. Only explicit approval or replacement writes category_events. No transaction-level model calls are required.
 
-## Payment descriptions and refund review
+## Payment descriptions and manual evidence review
 
 Paytm Transaction Details takes precedence over the SBI payee for review grouping when the payment is linked. Normalize whitespace and case for grouping, retain the original description for display and keep directions separate. The comparison tables omit the SBI description column. The workbook preserves all original SBI fields.
 
-UPI/REF credits require review. A linked original payment can support a candidate refund from the same provider and profile with the same merchant, compatible account information and a matching credit date and amount. A directly matching refund reference can also support a candidate. Neither route automatically enriches a credit. Unconfirmed refund descriptions appear only as review evidence. Separate unlinked credits keep their own review groups even if SBI uses identical boilerplate.
+The category screen uses context.py to compare one selected SBI movement against other bank rows and the current account-filtered normalized UPI inputs. Evidence includes linked and candidate observations, plus contextual records sharing a 12-digit reference or date and amount, including opposing directions. The evidence view is separate from reconciliation and automatic suggestions. No purpose is inferred from bank codes. Distinct reference-bearing movements without a usable identity stay separate. Original imported fields resolve through the owner database. Folder lookup requires a matching source digest.
