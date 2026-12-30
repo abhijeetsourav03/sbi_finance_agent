@@ -67,6 +67,16 @@ For a group such as **Paid to Bengaluru metro**, type **Metro | Travel**. The na
 
 Look for **Your category** in the ledger and in the newly built Excel report. The app remembers decisions for unchanged SBI rows when you add more payment exports.
 
+### Give smaller and larger payments different categories
+
+1. Select a group under **Review transaction groups**. Remove exceptions in **Apply to these SBI rows**.
+2. Turn on **Split by amount**. Enter a rupee amount such as 500 or 500.50.
+3. By default, payments up to and including 500 go in the lower group and payments above 500 go in the higher group. Tick **Put payments exactly at the threshold in the higher group** to include 500 with the larger payments instead.
+4. Check both lists, counts and totals. Choose a saved category or type a new one for each group. Both groups need at least one payment.
+5. Click **Save both categories**. Both decisions are saved together. The cutoff applies only to this selection. It does not create a rule for future payments.
+
+If the amounts are identical, turn off the split and select the intended rows manually. To revise a saved split, enable **Include previously categorized transactions** and explicitly select the rows to change.
+
 ## 6. Save and check the result
 
 **Compare transactions** gives you a preview. Take these steps to keep a report.

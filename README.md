@@ -26,6 +26,8 @@ The [baseline](ADAPTIVE_BASELINE.md) and [live experiment](ADAPTIVE_EXPERIMENT.m
 
 Open **SBI enrichment**, confirm the account selection and click **Compare transactions**. You can leave the UPI selection empty to review the master alone. Check **Review automatically categorized transactions** for provisional labels and their evidence. Turn on **Review transaction groups**. Use **Group suggestions by category** to review across payees and **Approve suggested category** to accept a shared suggestion. Select a group, check the total and remove exceptions from the selected SBI rows. Type a new category or pick a previously used one, then choose **Save category**. Enable **Include previously categorized transactions** to correct or clear labels. [Detailed steps](STATEMENT_MANAGER_GUIDE.md#5-categorize-similar-transactions)
 
+For different labels above and below a rupee cutoff, use **Split by amount** in a selected group. [Review and save both categories](STATEMENT_MANAGER_GUIDE.md#give-smaller-and-larger-payments-different-categories).
+
 The same payment can appear in several exports. When the reference, date, direction and amount agree, the app combines complementary details. Check **Source differences** and the individual records under **Inspect combined sources**. Match worksheets show the original evidence rows. Use only **Enriched Transactions** for ledger totals.
 
 ### SBI enrichment

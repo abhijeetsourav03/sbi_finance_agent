@@ -3,8 +3,64 @@ from hashlib import sha256
 
 import streamlit as st
 
-from .categories import assign, category_parts, groups
+from .categories import assign, assign_split, category_parts, groups, split_amounts
 from .enrichment import day, money, rupees
+
+
+def review_split(archive, result, labels, token, selected, amounts, summary):
+    if len(selected) < 2:
+        st.info("Select at least two payments to split this group.")
+        return
+    values = {k: amounts[k] for k in selected}
+    smallest, largest = min(values.values()), max(values.values())
+    if smallest == largest:
+        st.info("All selected payments have the same amount. Turn off the split to categorize them manually.")
+        return
+    threshold = st.text_input("Amount threshold (\u20b9)", key="cut-"+token,
+                              placeholder="500.00", max_chars=32,
+                              help=f"Selected amounts range from {rupees(smallest)} to {rupees(largest)}.")
+    if not threshold.strip():
+        st.caption(f"Enter a cutoff for the selected payments, which range from {rupees(smallest)} to {rupees(largest)}.")
+        return
+    inclusive = st.checkbox("Put payments exactly at the threshold in the higher group", key="upper-"+token)
+    try:
+        limit, lower, upper = split_amounts(values, threshold, equal_in_upper=inclusive)
+    except ValueError as exc:
+        st.warning(str(exc))
+        return
+    boundary = rupees(limit)
+    headings = (f"Below {boundary}", f"{boundary} and above") if inclusive else (
+        f"Up to and including {boundary}", f"Above {boundary}")
+    rows = {r["SBI ID"]: r for r in summary}
+    categories = []
+    st.caption("Choose a saved category or type a new one, for example Metro | Travel. "
+               "Only the selected payments will change.")
+    for side, (column, keys, heading) in enumerate(zip(st.columns(2), (lower, upper), headings)):
+        with column:
+            st.text(heading)
+            st.caption(f"{len(keys)} payments / {rupees(sum(values[k] for k in keys))}")
+            if not keys:
+                continue
+            st.dataframe([rows[k] for k in keys], hide_index=True, alt=heading)
+            prefix = "Lower" if not side else "Higher"
+            widget = f"{side}-{token}"
+            existing = st.selectbox(f"{prefix} group saved category", labels, index=None,
+                                    key="saved-"+widget) if labels else None
+            category = existing or st.text_input(f"{prefix} group category", max_chars=100,
+                                                  key="new-"+widget).strip()
+            categories.append(category)
+    if not lower or not upper:
+        st.info("Adjust the threshold so each group has at least one payment.")
+        return
+    if st.button("Save both categories", disabled=not all(categories), key="both-"+token):
+        try:
+            assign_split(archive, result, lower, upper, *categories)
+        except ValueError as exc:
+            st.error(str(exc))
+            return
+        st.session_state["category_notice"] = (
+            f"Saved both categories for {len(selected)} payments. Rebuild the workbook to export changes.")
+        st.rerun()
 
 
 def review_categories(archive, result, labels, scope):
@@ -75,6 +131,9 @@ def review_categories(archive, result, labels, scope):
                               format_func=lambda k: f"{k} / {day(result.bank[k]['date'])} / {rupees(amounts[k])}")
     st.caption(f"Selected {len(selected)} of {len(ids)} / {rupees(sum(amounts[k] for k in selected))}. "
                "Remove any exceptions before saving. Leave uncertain rows unassigned.")
+    if len(ids) > 1 and st.toggle("Split by amount", key="split-"+token):
+        review_split(archive, result, labels, token, selected, amounts, summary)
+        return
     proposals = {result.suggestions.get(k) for k in selected}
     accept = len(proposals) == 1 and None not in proposals
     if accept:

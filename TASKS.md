@@ -64,3 +64,7 @@ Implemented shared-reference evidence aggregation, source differences, per-owner
 ## Example-assisted extraction and provisional category review
 
 Implemented masked row context, provider tag preservation and recovery for recognized Paytm imports, provisional suggestions, grouped approval and hierarchical user labels. Review remains required. No automatic rule activation or cloud classification.
+
+## Amount-based group review
+
+Added a rupee threshold for selected payments, selectable equality handling and preview of both groups. Both labels use existing category events in one SQLite transaction. No standing rule is created.

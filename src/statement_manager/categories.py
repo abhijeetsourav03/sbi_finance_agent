@@ -5,6 +5,7 @@ import json
 import re
 
 from .enrichment import day, money
+from .normalize import paise
 
 
 def movement(row):
@@ -34,18 +35,49 @@ def category_parts(label):
     return label, None
 
 
-def assign(archive, result, keys, category):
-    if not keys or not set(keys) <= result.bank.keys():
-        raise ValueError("Select current SBI movements.")
+def split_amounts(amounts, threshold, *, equal_in_upper=False):
+    """Partition selected SBI IDs by a rupee threshold using exact paise."""
+    limit = paise(threshold.strip(), "INR")
+    if limit <= 0:
+        raise ValueError("Enter a threshold above zero.")
+    lower, upper = [], []
+    for key, value in amounts.items():
+        if value < limit or (value == limit and not equal_in_upper):
+            lower.append(key)
+        else:
+            upper.append(key)
+    return limit, lower, upper
+
+
+def checked_label(category):
     if category is not None:
         category = category.strip()
         if not category or len(category) > 100 or not category.isprintable():
             raise ValueError("Enter a category of 1 to 100 printable characters.")
         if "|" in category and category_parts(category)[1] is None:
             raise ValueError("Use one category or enter Subcategory | Main category with both names filled in.")
+    return category
+
+
+def assign(archive, result, keys, category):
+    _save(archive, result, dict.fromkeys(keys, checked_label(category)))
+
+
+def assign_split(archive, result, lower, upper, low_label, high_label):
+    if not lower or not upper or set(lower).intersection(upper):
+        raise ValueError("Select two nonempty, separate sets of payments.")
+    low, high = checked_label(low_label), checked_label(high_label)
+    if not low or not high or low.casefold() == high.casefold():
+        raise ValueError("Choose two different categories.")
+    _save(archive, result, dict.fromkeys(lower, low) | dict.fromkeys(upper, high))
+
+
+def _save(archive, result, decisions):
+    if not decisions or not decisions.keys() <= result.bank.keys():
+        raise ValueError("Select current SBI movements.")
     with archive.connect() as db:
         db.execute("BEGIN IMMEDIATE")
-        for k in dict.fromkeys(keys):
+        for k, category in decisions.items():
             token = movement(result.bank[k])
             previous = db.execute("""SELECT category FROM category_events WHERE movement=?
                 ORDER BY event DESC LIMIT 1""", (token,)).fetchone()

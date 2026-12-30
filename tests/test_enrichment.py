@@ -416,3 +416,62 @@ def test_conflicting_and_approved_category_evidence(tmp_path):
     load_categories(store, result)
     assert not result.suggestions and "differences" in result.reasons["1"]
     assert result.categories == {"0": "Metro | Travel"}
+
+
+def test_amount_threshold_exact_paise_and_equality():
+    from src.statement_manager.categories import split_amounts
+    amounts = {"a":49999, "b":50000, "c":50001}
+    assert split_amounts(amounts, "500") == (50000, ["a","b"], ["c"])
+    assert split_amounts(amounts, "500.00", equal_in_upper=True) == (50000, ["a"], ["b","c"])
+    assert split_amounts(amounts, "499.99") == (49999, ["a"], ["b","c"])
+    for invalid in ("500.001", "-1", "", "0", "ABC"):
+        with pytest.raises(ValueError):
+            split_amounts(amounts, invalid)
+
+
+def test_atomic_split_failure(tmp_path):
+    from src.statement_manager.categories import assign, assign_split, load_categories
+    archive = Archive(tmp_path, "test")
+    result = reconcile(master(sample(2)), [])
+    for label in ("travel", "Metro |", ""):
+        with pytest.raises(ValueError):
+            assign_split(archive, result, ["0"], ["1"], "Travel", label)
+    assign(archive, result, ["1"], "Already changed")
+    with pytest.raises(ValueError, match="another session"):
+        assign_split(archive, result, ["0"], ["1"], "Travel", "Other")
+    load_categories(archive, result)
+    assert result.categories == {"1": "Already changed"}
+
+
+def test_split_group_ui_preserves_exception(tmp_path, monkeypatch):
+    from src.statement_manager.categories import load_categories
+    root = tmp_path / "statement_manager"
+    monkeypatch.setenv("STATEMENT_ROOT", str(root))
+    monkeypatch.setenv("STATEMENT_OWNER", "local")
+    (tmp_path / "processed").mkdir()
+    path = tmp_path / "processed/sbi_master_transactions.xlsx"
+    book = load_workbook(BytesIO(sample(2)))
+    sheet = book.active
+    sheet.append(["2", "2025-01-01", "", None, "50", None, "39.90"])
+    sheet["E3"] = "10.10"
+    sheet["G3"] = "79.81"
+    sheet["G4"] = "29.81"
+    for n in range(2, 5):
+        sheet.cell(n, 3).value = f"UPI/DR/00012345678{n}/Store/Bank"
+    book.save(path)
+    app = AppTest.from_file("../statement_manager.py", default_timeout=15).run()
+    app.radio(key="workspace").set_value("SBI enrichment").run()
+    app.checkbox[0].check().run()
+    app.button[0].click().run()
+    app.toggle[0].set_value(True).run()
+    next(m for m in app.multiselect if m.label.startswith("Apply to")).unselect("2").run()
+    next(t for t in app.toggle if t.label == "Split by amount").set_value(True).run()
+    next(t for t in app.text_input if t.label.startswith("Amount threshold")).input("10.09").run()
+    next(t for t in app.text_input if t.label == "Lower group category").input("Metro | Travel").run()
+    next(t for t in app.text_input if t.label == "Higher group category").input("Top up").run()
+    next(b for b in app.button if b.label == "Save both categories").click().run()
+    assert not app.exception and not app.error
+    result = reconcile(master(path.read_bytes()), [])
+    load_categories(Archive(root, "local"), result)
+    assert result.categories == {"0": "Metro | Travel", "1": "Top up"}
+    assert "Top up" in excel_tables(workbook(result))["Enriched Transactions"][2]
