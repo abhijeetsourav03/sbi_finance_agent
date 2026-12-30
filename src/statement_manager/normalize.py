@@ -36,6 +36,7 @@ class Observation(BaseModel):
     payment_method: str | None = None
     mcc: str | None = None
     notes: str | None = None
+    provider_tag: str | None = None
 
 
 ALIASES = {
@@ -57,6 +58,7 @@ ALIASES = {
     "merchant": ("merchant", "merchant_name"), "vpa": ("vpa", "upi_vpa"),
     "payment_method": ("payment_method", "paid_via", "payment_mode"),
     "mcc": ("mcc", "merchant_category_code"),
+    "provider_tag": ("provider_tag", "tag", "tags", "category", "transaction_category", "spending_category", "spend_category", "payment_category"),
     "notes": ("notes", "transaction_remarks", "remarks"),
 }
 

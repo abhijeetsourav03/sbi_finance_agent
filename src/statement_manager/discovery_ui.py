@@ -112,7 +112,7 @@ def adaptive(archive, item, tables, show_rows, *, revision=False):
                           key=key+"-model")
     clarification = st.text_input("Clarify the format or payment conventions",key=key+"-hint",max_chars=500,
                                   placeholder="For example, negative amounts are debits and dates are day first.")
-    st.caption("Only structural details, provider titles, worksheet labels, candidate headers, masked sample types and your clarification go to localhost. "
+    st.caption("Only structural details, provider titles, worksheet labels, candidate headers, masked sample types, up to three masked examples per header and your clarification go to localhost. "
                "Check the layout above and omit private values from clarifications.")
     if st.button("Discover with local Ollama",key=key+"-ask"):
         state[key] = None

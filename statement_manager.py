@@ -109,14 +109,14 @@ def folder_inbox(archive: Archive, provider: str, profile: str) -> None:
         st.session_state.pop("history_search", None)
 
 
-def local_help(headers: list[str], key: str, mapping: dict) -> None:
+def local_help(headers: list[str], key: str, mapping: dict, rows) -> None:
     options = unresolved(headers, mapping)
     if not options:
         return
     with st.expander("Optional local AI help for unfamiliar labels"):
         st.caption("Select only column headings you recognize as safe. Check that the header row is correct. "
                    "Ollama receives the selected labels and positions plus the allowed field names. "
-                   "No sample rows are included. Suggestions do not change your mappings.")
+                   "Up to three masked examples illustrate the selected columns. Suggestions do not change your mappings.")
         selected = st.multiselect("Labels to share with local Ollama", list(options),
                                   format_func=lambda i: options[i], max_selections=16, key=key + "labels")
         cache = key + "advice"
@@ -124,7 +124,7 @@ def local_help(headers: list[str], key: str, mapping: dict) -> None:
             st.session_state.pop(cache, None)
             try:
                 with st.spinner("Checking selected labels locally..."):
-                    st.session_state[cache] = (selected, propose(headers, mapping, selected))
+                    st.session_state[cache] = (selected, propose(headers, mapping, selected, rows))
             except ValueError as exc:
                 st.warning(str(exc))
         if cache in st.session_state and selected == st.session_state[cache][0]:
@@ -314,7 +314,7 @@ def review(archive: Archive, item: dict) -> None:
         if known:
             st.warning("Layout changed. Review the new columns and mappings before import.")
         st.caption("Suggested from local header rules. Check all fields, including optional columns.")
-        local_help(headers, key, layout["mapping"])
+        local_help(headers, key, layout["mapping"], table[header+1:header+21])
     mapping, unit, order = map_columns(headers, key, layout)
     config = dict(sheet=sheet, header=header, mapping=mapping, unit=unit, order=order)
     records, errors = archive.preview(digest, tables, config)

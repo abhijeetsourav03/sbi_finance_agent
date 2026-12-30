@@ -4,7 +4,7 @@ from time import perf_counter
 
 from .discovery import DocumentPlan, describe, discover
 from .extraction import extract
-from .processed import publish, _path
+from .processed import publish, _path, _decode, _encode
 from hashlib import sha256
 
 
@@ -170,4 +170,9 @@ def workbook_bytes(archive, digest):
     data = _path(archive,item,entry["workbook"]).read_bytes()
     if sha256(data).hexdigest()!=entry["checksum"]:
         raise ValueError("Workbook checksum failed. Reprocess from the archived original.")
+    if item["provider"] == "Paytm" and json.loads(item["config"]).get("adapter") == "provider-v1":
+        rows = archive.records(digest)
+        if any(r["provider_tag"] for r in rows) and _decode(data, item) != rows:
+            # Regenerate the download only. Keep the previous local artifact.
+            return _encode(rows, archive.inspect(digest))
     return data

@@ -20,7 +20,7 @@ Gmail downloads use a dedicated gmail subdirectory under data/statement_manager/
 
 `schema.py` checks the first 30 logical rows for approved or recognizable headers. Layout identity is the SHA-256 of sorted, case-folded, whitespace-normalized labels. Matching uses names, never the previous column offsets. New, removed or renamed labels fall back to local alias suggestions. Database writes for new versions share the successful import transaction.
 
-For unfamiliar layouts only, a user action can send up to 16 selected, filtered heading strings with zero-based column indexes and allowed field names to the fixed Ollama loopback endpoint. No sample rows, profile, filenames or credentials are included. Verify that selected strings are actual headings before sharing. Validate response fields and indexes. Model output is displayed as advice only and never executed. Unsupported values still fail normal row validation.
+For unfamiliar layouts only, a user action can send up to 16 selected, filtered heading strings with zero-based column indexes and allowed field names to the fixed Ollama loopback endpoint. Up to three aligned example rows preserve payment wording, sign, type and repeated placeholders for the selected columns. The app omits raw cell values, profile, filenames and credentials. Verify that selected strings are actual headings before sharing. Validate response fields and indexes. Model output is displayed as advice only and never executed. Unsupported values still fail normal row validation.
 
 
 ## Local UPI exports
@@ -64,3 +64,9 @@ For fresh discovery without clarification, workflow tests an opposite signed int
 Reconciliation groups compatible sources before matching. A representative observation ID preserves the existing confirmation interface. Member IDs resolve to the group on replay. Without a shared reference records compete independently. Only linked groups supply merged details to the ledger and category review. Distinct values appear side by side. The match sheets retain individual records and their provenance. A difference in payee identity isolates the SBI movement from bulk groups.
 
 categories.py separates debit and credit, prioritizes linked VPA, merchant and counterparty, then considers the SBI payee and normalized descriptions. Uninformative rows stay individual. category_ui.py asks for a label and explicit selection. SQLite records one event per selected SBI movement in a transaction, checking for stale decisions. Choices belong to the current owner and remain valid when the UPI selection changes. No keyword categorizer, external service or automatic future rule runs.
+
+## Provisional category review
+
+Basic mapping and adaptive discovery use bounded masked examples. Adaptive plans can map provider_tag. The Paytm XLSX adapter retains Tags and reads historical provider-v1 tags from stored source rows. Older folder-only Paytm caches are rebuilt from their original file. Original normalized workbooks remain untouched.
+
+After comparison, suggest_categories evaluates each unapproved movement using linked provider tags and consistent approved labels within the same direction and similarity group in this comparison. A consistent approved example can refine a matching broad tag. Conflicts and uncertain links remain for manual review. Suggestions never feed further suggestions. Only explicit approval or replacement writes category_events. No transaction-level model calls are required.

@@ -77,11 +77,12 @@ def _decode(data, item):
 
 
 def _records(table, item):
-    if next(table, None) != HEADERS:
+    header = next(table, None)
+    if header not in (HEADERS, [h for h in HEADERS if h != "provider_tag"]):
         raise ValueError("Unexpected processed statement columns.")
     rows = []
     for values in table:
-        row = {k: v or None for k, v in zip(FIELDS, values, strict=True)}
+        row = {k: v or None for k, v in zip(FIELDS[:len(header)], values, strict=True)}
         row["row_number"] = int(row["row_number"])
         row["amount_paise"] = paise(row["amount_paise"], "INR")
         record = Observation.model_validate_json(json.dumps(row))
@@ -202,7 +203,10 @@ def _tabular(archive, item, source, label):
         rows = json.loads(entry["payload"])
         if len(rows) != entry["n"]:
             raise ValueError("Saved statement count mismatch.")
-        return rows, "Reused"
+        if provider != "Paytm" or not rows or "provider_tag" in rows[0]:
+            for r in rows:
+                r.setdefault("provider_tag", None)
+            return rows, "Reused"
     rows = _extract(provider, Path(item["filename"]), source, digest, label, {}, False)
     payload = json.dumps(rows, separators=(",", ":"))
     with archive.connect() as db:

@@ -60,3 +60,7 @@ Remaining limits include complex scans, free-form PDF boundaries, unsupported su
 ## Grouped human review
 
 Implemented shared-reference evidence aggregation, source differences, per-owner human category decisions, correction and clearing, and Excel export. Retired the keyword categorizer. Reusable automatic rules remain outside this change.
+
+## Example-assisted extraction and provisional category review
+
+Implemented masked row context, provider tag preservation and recovery for recognized Paytm imports, provisional suggestions, grouped approval and hierarchical user labels. Review remains required. No automatic rule activation or cloud classification.

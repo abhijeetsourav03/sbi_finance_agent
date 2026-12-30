@@ -300,3 +300,21 @@ adaptive(store, store.item(digest), store.inspect(digest), lambda rows, key: Non
     assert not any("Approve" in b.label for b in app.button)
     app.checkbox[0].check().run(timeout=15)
     assert not app.exception and any("Approve" in b.label for b in app.button)
+
+
+def test_contextual_category_mapping(store):
+    text = (b"Booked on,Details,Account delta INR,Spend category\n"
+            b"2026-03-24,Paid to Example,-38.40,Travel\n2026-03-25,Received from Example,+11.05,Refund\n")
+    digest, _ = store.receive("Other", "test", "new.csv", text)
+    answer = reply(provider="Example", columns={"0 Booked on":"date", "1 Details":"narration",
+                    "2 Account delta INR":"amount", "3 Spend category":"provider_tag"})
+    with patch("src.statement_manager.discovery.local_json", return_value=answer) as ask:
+        plan, result, _ = propose(store, digest)
+    prompt, schema = ask.call_args.args
+    assert "paid to <party>" in prompt and "Paid to Example" not in prompt
+    rules = schema["properties"]["columns"]["properties"]
+    assert rules["1 Details"]["enum"] == ["narration"]
+    assert rules["3 Spend category"]["enum"] == ["provider_tag"]
+    assert not result.errors and [r.provider_tag for r in result.records] == ["Travel", "Refund"]
+    approve(store, digest, plan)
+    assert store.records(digest)[0]["provider_tag"] == "Travel"

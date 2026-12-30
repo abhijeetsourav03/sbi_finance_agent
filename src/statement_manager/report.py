@@ -6,6 +6,7 @@ from openpyxl import Workbook
 from openpyxl.cell import Cell
 from openpyxl.utils import get_column_letter
 
+from .categories import category_parts
 from .enrichment import money
 from .formats import excel_tables
 from .normalize import Observation
@@ -36,7 +37,7 @@ def workbook(result):
     book = Workbook()
     book.remove(book.active)
     columns = list(next(iter(result.bank.values())))
-    headers = columns + ["Match", "Evidence", "Review required", "Your category", "UPI source count", "Source differences"] + ["UPI " + k for k in LEDGER_FIELDS]
+    headers = columns + ["Match", "Evidence", "Review required", "Suggested category", "Category evidence", "Your category", "Main category", "Subcategory", "UPI source count", "Source differences"] + ["UPI " + k for k in LEDGER_FIELDS]
     if len(set(headers)) != len(headers):
         raise ValueError("SBI fields overlap enrichment columns.")
     for name, labels in [
@@ -75,8 +76,9 @@ def workbook(result):
         elif not options:
             append(book["Unmatched SBI Transactions"], original, columns)
         append(book.worksheets[0], original + [
-            status, proof, bool((options and not extra) or differences), result.categories.get(k),
-            count, ", ".join(differences) or None] + extra, headers)
+            status, proof, bool((options and not extra) or differences),
+            result.suggestions.get(k), result.reasons.get(k), result.categories.get(k),
+            *category_parts(result.categories.get(k)), count, ", ".join(differences) or None] + extra, headers)
         for i, evidence in options.items():
             for observation in result.sources[i]:
                 append(book[status + " Matches"], [k, status, evidence] + source(observation), [""]*3 + LABELS)

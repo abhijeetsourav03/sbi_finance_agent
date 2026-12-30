@@ -14,7 +14,7 @@ PHONEPE = ["Date", "Time", "Transaction Details", "Transaction ID", "UPI Referen
 GOOGLE = ["Event", "Timestamp", "Product details"]
 NAVI = ["Date", "Time", "Transaction Details", "Account", "Amount", "PDF page"]
 FIELDS = ["date", "amount", "direction", "narration", "source_record_id",
-          "upi_reference", "payment_method", "notes", "status", "upi_transaction_id", "counterparty"]
+          "upi_reference", "payment_method", "notes", "status", "upi_transaction_id", "counterparty", "provider_tag"]
 
 
 @dataclass
@@ -37,14 +37,15 @@ class Export:
 
 
 def paytm(row):
-    day, clock, text, _, account, money, ref, order, remarks, _, comment = row
+    day, clock, text, _, account, money, ref, order, remarks, tag, comment = row
     money = money.strip()
     if not money.startswith(("+", "-")):
         if re.match(r"(?i)^(money (un)?blocked for|transferred to self)\b", text) and paise(money, "INR"):
             return "Unsigned hold, release or self-transfer. Direction unverified."
         raise ValueError
     notes = "\n".join(v for v in (remarks, comment) if v)
-    return [day+" "+clock, money[1:], "credit" if money[0]=="+" else "debit", text, order, ref, account, notes]
+    return [day+" "+clock, money[1:], "credit" if money[0]=="+" else "debit", text, order, ref, account, notes,
+            "", "", "", tag]
 
 
 def phonepe(row):

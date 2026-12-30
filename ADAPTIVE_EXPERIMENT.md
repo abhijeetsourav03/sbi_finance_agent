@@ -43,3 +43,9 @@ This creates an isolated synthetic workspace, checks dates, directions, amounts 
 | April | 0 | n/a | n/a | 10 | INR 42.07 | INR 14.02 | 2/2 |
 
 A single explicit title constrained provider and document type. Local qwen2.5-coder:3b mapped the three columns but reversed both March directions. Raw direction accuracy was 0/2 and the only fresh model proposal failed validation. Python tested the opposite convention and independently matched the count and both unequal totals. The resulting configuration was reused for 1/1 eligible imports (1/2 overall). Final validation failures were 0/2 documents. No rejected rows remained. The experiment simulated two approvals with zero human interventions. In the UI both March rows merit inspection and both files require sign confirmation. This experiment establishes reuse for one synthetic layout only.
+
+## Contextual examples and category fields
+
+A repeat Orbit run with masked examples used 398 input and 89 output tokens with qwen2.5-coder:3b. The first proposal took 16,474 ms. Reversed signs still needed the independent totals check. Both workbooks passed and the second proposal reused the plan in 11 ms without AI.
+
+A separate synthetic two-row CSV added Details and Spend category without independent totals. The unconstrained model initially mapped these as payment method and extra. With explicit category aliases and masked payment phrases constraining eligible roles, the final trial produced date, narration, amount and provider_tag. Both tags survived extraction. The trial used 391 input and 101 output tokens in 7,599 ms. It still proposed positive debits for this fixture, getting both directions wrong. Without independent totals this remains a limited preview requiring sign review. No production documents were used for model trials.

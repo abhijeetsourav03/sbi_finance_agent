@@ -20,7 +20,18 @@ def load_categories(archive, result):
             WHERE event IN (SELECT MAX(event) FROM category_events GROUP BY movement)""").fetchall())
     result.categories = {k: label for k, row in result.bank.items()
                          if (label := latest.get(movement(row)))}
+    suggest_categories(result)
     return sorted(set(latest.values()) - {None}, key=str.casefold)
+
+
+def category_parts(label):
+    """Return (main category, subcategory) without rewriting historical labels."""
+    if not label:
+        return None, None
+    parts = [part.strip() for part in label.split("|")]
+    if len(parts) == 2 and all(parts):
+        return parts[1], parts[0]
+    return label, None
 
 
 def assign(archive, result, keys, category):
@@ -30,6 +41,8 @@ def assign(archive, result, keys, category):
         category = category.strip()
         if not category or len(category) > 100 or not category.isprintable():
             raise ValueError("Enter a category of 1 to 100 printable characters.")
+        if "|" in category and category_parts(category)[1] is None:
+            raise ValueError("Use one category or enter Subcategory | Main category with both names filled in.")
     with archive.connect() as db:
         db.execute("BEGIN IMMEDIATE")
         for k in dict.fromkeys(keys):
@@ -75,3 +88,38 @@ def groups(result, include_labeled=False):
         if include_labeled or k not in result.categories:
             buckets[group_key(result, k)].append(k)
     return dict(sorted(buckets.items(), key=lambda item: (-len(item[1]), item[0])))
+
+
+def suggest_categories(result):
+    """Provisional only. Never propagate suggestions as approved evidence."""
+    result.suggestions.clear()
+    result.reasons.clear()
+    for group, ids in groups(result, include_labeled=True).items():
+        approved = {result.categories[k].casefold(): result.categories[k]
+                    for k in ids if k in result.categories}
+        for k in ids:
+            if k in result.categories:
+                continue
+            if result.status(k) in ("Ambiguous", "Probable"):
+                result.reasons[k] = "Check the UPI match"
+                continue
+            i = result.links[k][0] if k in result.links else None
+            if i and result.differences(i):
+                result.reasons[k] = "Check source differences"
+                continue
+            tag = (result.combined(i).get("provider_tag") or "").strip() if i else ""
+            if tag and (not tag.isprintable() or len(tag) > 100 or "|" in tag
+                        or tag.startswith(("=", "+", "-", "@"))):
+                result.reasons[k] = "Check provider tag"
+                continue
+            if len(approved) > 1 or (approved and tag and tag.casefold() not in
+                                    {category_parts(v)[0].casefold() for v in approved.values()}):
+                result.reasons[k] = "Conflicting category evidence"
+            elif approved:
+                result.suggestions[k] = next(iter(approved.values()))
+                result.reasons[k] = "Approved example in this group"
+            elif tag:
+                result.suggestions[k] = tag
+                result.reasons[k] = "Provider tag"
+            else:
+                result.reasons[k] = "Needs your input"

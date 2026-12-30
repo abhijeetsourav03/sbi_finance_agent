@@ -175,3 +175,32 @@ def test_processed_subdirectories_are_excluded(store):
         dest.mkdir(parents=True)
         (dest / "derived.xlsx").write_bytes(b"not input")
     assert not candidates(store, "Google Pay")
+
+
+def test_legacy_paytm_tags_recovered_without_modifying_originals(store):
+    import json
+    from hashlib import sha256
+    from src.statement_manager.processed import _decode, collect
+    from src.statement_manager.workflow import workbook_bytes
+    book = openpyxl.Workbook()
+    book.active.append(PAYTM)
+    book.active.append(["01/01/2025", "10:00", "Paid to metro", "", "",
+                        "-10.09", "000123456789", "", "", "Travel", ""])
+    buf = BytesIO()
+    book.save(buf)
+    row, _ = commit(store, "Paytm", "old.xlsx", buf.getvalue())
+    digest = row["sha256"]
+    assert row.pop("provider_tag") == "Travel"
+    output, = (store.root / "upi/paytm/processed").rglob("*.xlsx")
+    old = openpyxl.load_workbook(output)
+    assert old.active.cell(1, old.active.max_column).value == "provider_tag"
+    old.active.delete_cols(old.active.max_column)
+    old.save(output)
+    before = output.read_bytes()
+    with store.connect() as db:
+        db.execute("UPDATE observations SET payload=?", (json.dumps(row),))
+        db.execute("UPDATE processed_statements SET checksum=?", (sha256(before).hexdigest(),))
+    restored, = collect(store, {"old":digest})
+    assert restored["provider_tag"] == "Travel"
+    assert [restored] == _decode(workbook_bytes(store, digest), store.item(digest))
+    assert output.read_bytes() == before

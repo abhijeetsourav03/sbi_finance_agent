@@ -55,11 +55,15 @@ If the same payment appears in multiple apps, expand **Inspect combined sources*
 
 ## 5. Categorize similar transactions
 
+After comparing transactions, open **Review automatically categorized transactions**. The proposed labels come from the payment app or from your approved examples in the same group. Check the reason and description. A tag can be too broad, even when the payment match is exact.
+
 1. Turn on **Review transaction groups** under **Categorize similar transactions**. The largest groups appear first. Money received and money sent appear separately.
-2. Pick a group. Check its date range, total, SBI descriptions and linked details. A familiar name may cover several purposes.
+2. Pick a group. To review suggestions across payees, turn on **Group suggestions by category**. Turn it off to see groups without suggestions. Check its date range, total, SBI descriptions and linked details. A familiar name may cover several purposes.
 3. Only uncategorized rows start selected. For example, if nine of ten payments were for groceries and one was a gift, remove the gift from **Apply to these SBI rows**. Check the selected amount.
-4. Under **What category do these transactions belong to?**, type Groceries and press Enter. If you have already used that label, you can choose it under **Reuse a saved category**. Click **Save category**. The gift stays available for separate review. You can leave uncertain groups blank.
+4. If every selected row has the same suggestion, click **Approve suggested category** to accept it. To replace it, under **What category do these transactions belong to?**, type Groceries and press Enter. If you have already used that label, you can choose it under **Reuse a saved category**. Click **Save category**. The gift stays available for separate review. You can leave uncertain groups blank.
 5. To change a decision, enable **Include previously categorized transactions**. Select just the rows to change. Save a replacement label or choose **Clear selected categories**. A label never applies automatically to future payments.
+
+For a group such as **Paid to Bengaluru metro**, type **Metro | Travel**. The name before the bar is the subcategory. The name after it is the main category. Check the preview before saving. Filter **Main category** by Travel for all travel payments or **Subcategory** by Metro for just metro payments. A single label such as Groceries needs no bar.
 
 Look for **Your category** in the ledger and in the newly built Excel report. The app remembers decisions for unchanged SBI rows when you add more payment exports.
 

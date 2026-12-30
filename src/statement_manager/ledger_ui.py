@@ -3,6 +3,7 @@ from datetime import date
 
 import streamlit as st
 
+from .categories import category_parts
 from .enrichment import day, money, rupees
 from .report import LEDGER_FIELDS
 
@@ -15,7 +16,11 @@ COLUMNS = {
     "credit": ("Credit", "Rupees entering the SBI account. A credit can also be a refund."),
     "balance": ("Balance", "SBI balance after this movement, even when other rows are hidden."),
     "direction": ("Direction", "Debit or credit, determined by the SBI entry."),
+    "suggestion": ("Suggested category", "Provisional until you approve or replace it."),
+    "reason": ("Category evidence", "Source of a suggestion or reason for manual review."),
     "category": ("Your category", "Your saved label for this SBI movement. Blank means awaiting review."),
+    "main_category": ("Main category", "The broad category, such as Travel in Metro | Travel."),
+    "subcategory": ("Subcategory", "The specific label, such as Metro in Metro | Travel."),
     "differences": ("Source differences", "Linked records disagree on these fields. Inspect the individual sources."),
     "match": ("Match", "Exact uses a unique reference. Confirmed means you approved the link. "
               "Probable has one candidate. Ambiguous has competing links. Unmatched has no available link."),
@@ -28,6 +33,7 @@ COLUMNS = {
     "transaction_time": ("Payment time", "Time recorded by the payment app, with offset when supplied."),
     "status": ("Payment status", "Outcome reported by the app. A blank status means unknown."),
     "payment_method": ("Payment method", "Instrument or account information from the payment app."),
+    "provider_tag": ("Provider tag", "Original category supplied by the payment app. Review before accepting."),
     "mcc": ("Merchant code", "Merchant category code (MCC) supplied by the provider."),
     "reference": ("SBI reference", "Reference recorded on the SBI master row."),
     "bank_reference": ("Bank reference in app", "Bank reference included in the UPI export."),
@@ -52,7 +58,9 @@ def ledger_rows(result):
         i = result.links[key][0] if key in result.links else None
         linked = result.combined(i) if i else {}
         debit, credit = money(bank["debit"]), money(bank["credit"])
-        rows.append(dict(transaction_id=key, date=day(bank["date"]), details=bank["details"],
+        main, sub = category_parts(result.categories.get(key))
+        rows.append(dict(suggestion=result.suggestions.get(key), reason=result.reasons.get(key),
+                         main_category=main, subcategory=sub, transaction_id=key, date=day(bank["date"]), details=bank["details"],
                          reference=bank["reference"], match=result.status(key), category=result.categories.get(key),
                          differences=", ".join(result.differences(i)) if i else "",
                          debit=debit or None, credit=credit or None, balance=money(bank["balance"]),

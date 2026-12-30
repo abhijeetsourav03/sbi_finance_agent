@@ -9,7 +9,7 @@ import sqlite3
 
 from .formats import READERS, read_tables
 from .normalize import normalize
-from .providers import recognize, supplementary
+from .providers import PAYTM, recognize, supplementary
 from .pdf_layout import LayoutRequired
 from .schema import fingerprint, names_for
 
@@ -310,8 +310,22 @@ class Archive:
 
     def records(self, digest: str) -> list[dict]:
         with self.connect() as db:
-            return [json.loads(r[0]) for r in db.execute(
+            rows = [json.loads(r[0]) for r in db.execute(
                 "SELECT payload FROM observations WHERE digest=? ORDER BY row_number", (digest,))]
+            # Old provider-v1 imports stored Tags only in the original row cells.
+            if rows and rows[0]["provider"] == "Paytm" and "provider_tag" not in rows[0]:
+                config = json.loads(db.execute("SELECT config FROM imports WHERE digest=?", (digest,)).fetchone()[0])
+                if config.get("adapter") == "provider-v1":
+                    raw = {n: json.loads(cells) for n, cells in db.execute(
+                        "SELECT row_number,cells FROM source_rows WHERE digest=?", (digest,))}
+                    if [v.strip() for v in raw.get(config["header"]+1, [])] == PAYTM:
+                        for row in rows:
+                            cells = raw.get(row["row_number"], [])
+                            if len(cells) == len(PAYTM):
+                                row["provider_tag"] = cells[PAYTM.index("Tags")].strip() or None
+            for row in rows:
+                row.setdefault("provider_tag", None)
+            return rows
 
 
 def coverage(history: list[dict]) -> list[dict]:

@@ -344,3 +344,75 @@ def test_multiple_sources_only_link_after_confirmation():
     result = reconcile(bank, items[::-1], {"0": "a"})
     assert result.counts == {"Confirmed": 1, "Unmatched": 1}
     assert len(excel_tables(workbook(result))["Confirmed Matches"]) == 3
+
+
+def test_subcategory_first_label(tmp_path):
+    from src.statement_manager.categories import assign, load_categories
+    from src.statement_manager.ledger_ui import ledger_rows, filtered
+    store = Archive(tmp_path, "owner")
+    result = reconcile(master(sample()), [observation(narration="Paid to Bengaluru metro")])
+    for bad in ("Metro |", "| Travel", "Metro | Travel | Extra"):
+        with pytest.raises(ValueError):
+            assign(store, result, ["0"], bad)
+    assign(store, result, ["0"], "metro | travel")
+    assert load_categories(store, result) == ["metro | travel"]
+    rows = ledger_rows(result)
+    assert filtered(rows, {"main_category": {"travel"}}) == rows
+    assert rows[0]["subcategory"] == "metro"
+    headers, values = excel_tables(workbook(result))["Enriched Transactions"]
+    assert values[headers.index("Main category")] == "travel"
+    assert values[headers.index("Subcategory")] == "metro"
+    assert values[headers.index("Your category")] == "metro | travel"
+
+
+def test_tagged_review_in_app(tmp_path, monkeypatch):
+    from src.statement_manager.categories import load_categories
+    from src.statement_manager.providers import PAYTM
+    root = tmp_path / "statement_manager"
+    store = Archive(root, "local")
+    monkeypatch.setenv("STATEMENT_ROOT", str(root))
+    monkeypatch.setenv("STATEMENT_OWNER", "local")
+    (tmp_path / "processed").mkdir()
+    (tmp_path / "processed/sbi_master_transactions.xlsx").write_bytes(sample())
+    book = Workbook()
+    book.active.append(PAYTM)
+    book.active.append(["01/01/2025", "10:00", "Paid to Bengaluru metro", "", "",
+                        "-10.09", "000123456789", "", "", "Travel", ""])
+    book.save(root / "upi/paytm/example.xlsx")
+    app = AppTest.from_file("../statement_manager.py", default_timeout=15).run()
+    app.radio(key="workspace").set_value("SBI enrichment").run()
+    app.multiselect[0].select(next(iter(sources(store, [])))).run()
+    app.checkbox[0].check().run()
+    app.button[0].click().run()
+    assert not app.exception and any("Review automatically" in e.label for e in app.expander)
+    result = reconcile(master(sample()), collect(store, sources(store, [])))
+    assert not load_categories(store, result)
+    assert result.suggestions == {"0":"Travel"}
+    headers, row = excel_tables(workbook(result))["Enriched Transactions"]
+    assert not row[headers.index("Your category")] and row[headers.index("Suggested category")] == "Travel"
+    app.toggle[0].set_value(True).run()
+    next(b for b in app.button if b.label == "Approve suggested category").click().run()
+    assert not app.error and not app.exception
+    assert load_categories(store, result) == ["Travel"]
+    assert not result.suggestions and result.categories == {"0":"Travel"}
+
+
+def test_conflicting_and_approved_category_evidence(tmp_path):
+    from src.statement_manager.categories import load_categories, assign
+    store = Archive(tmp_path, "test")
+    bank = master(sample(2))
+    bank["1"]["details"] = "UPI/DR/123456789012"
+    items = [observation(provider="A", vpa="same@bank", provider_tag="Travel"),
+             observation("b", provider="B", vpa="same@bank", upi_reference="123456789012")]
+    result = reconcile(bank, items)
+    assign(store, result, ["0"], "Metro | Travel")
+    load_categories(store, result)
+    assert result.suggestions == {"1": "Metro | Travel"}
+    items[1]["provider_tag"] = "Meals"
+    load_categories(store, result)
+    assert not result.suggestions and "Conflicting" in result.reasons["1"]
+    items.append(observation("c", provider="C", provider_tag="Travel", upi_reference="123456789012"))
+    result = reconcile(bank, items)
+    load_categories(store, result)
+    assert not result.suggestions and "differences" in result.reasons["1"]
+    assert result.categories == {"0": "Metro | Travel"}

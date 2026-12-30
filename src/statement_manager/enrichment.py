@@ -137,6 +137,8 @@ class Result:
 
     sources: dict = field(default_factory=dict)
     categories: dict = field(default_factory=dict)
+    suggestions: dict = field(default_factory=dict)
+    reasons: dict = field(default_factory=dict)
 
     def combined(self, i):
         rows = self.sources[i]
@@ -153,7 +155,7 @@ class Result:
 
     def differences(self, i):
         rows = self.sources[i]
-        fields = ("merchant", "counterparty", "vpa", "mcc", "transaction_time", "payment_method")
+        fields = ("merchant", "counterparty", "vpa", "mcc", "transaction_time", "payment_method", "provider_tag")
         return [f for f in fields if len({str(r[f]).strip().casefold() for r in rows if r.get(f)}) > 1]
 
     def status(self, key):

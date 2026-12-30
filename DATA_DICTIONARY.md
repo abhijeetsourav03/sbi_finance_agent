@@ -52,3 +52,7 @@ processing_runs.statistics.mismatches lists failed source summary labels. When P
 The owner database stores category_events(event, movement, category, created). Movement is a SHA-256 fingerprint of the SBI transaction ID, normalized date, details, reference, debit, credit and balance. Amounts use integer paise. The latest event wins. A null label clears a decision. Changing identity fields requires fresh review. Names are free text up to 100 printable characters.
 
 Your category is the current user label. A blank is unassigned. UPI source count measures linked source rows. Source differences lists disagreements in merchant, counterparty, VPA, MCC, time or instrument. Review required covers unresolved match candidates and flagged linked differences. Evidence sheets may repeat SBI IDs. Financial totals use each SBI movement once.
+
+The ledger and Excel export retain the full label in Your category. For a two-part label such as Metro | Travel, Main category is Travel and Subcategory is Metro. A single label populates Main category only. The split is derived on display and export without rewriting SQLite history.
+
+provider_tag preserves a provider's category string separately from MCC and user labels. Suggested category is provisional. Category evidence identifies the reason or need for manual review. Your category, Main category and Subcategory stay empty until a decision is saved. Review required continues to describe reconciliation and source conflicts independently of category approval.

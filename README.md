@@ -24,7 +24,7 @@ The [baseline](ADAPTIVE_BASELINE.md) and [live experiment](ADAPTIVE_EXPERIMENT.m
 
 ### Categorize similar payments
 
-Open **SBI enrichment**, confirm the account selection and click **Compare transactions**. You can leave the UPI selection empty to review the master alone. Turn on **Review transaction groups**. Select a group, check the total and remove exceptions from the selected SBI rows. Type a new category or pick a previously used one, then choose **Save category**. Enable **Include previously categorized transactions** to correct or clear labels. [Detailed steps](STATEMENT_MANAGER_GUIDE.md#5-categorize-similar-transactions)
+Open **SBI enrichment**, confirm the account selection and click **Compare transactions**. You can leave the UPI selection empty to review the master alone. Check **Review automatically categorized transactions** for provisional labels and their evidence. Turn on **Review transaction groups**. Use **Group suggestions by category** to review across payees and **Approve suggested category** to accept a shared suggestion. Select a group, check the total and remove exceptions from the selected SBI rows. Type a new category or pick a previously used one, then choose **Save category**. Enable **Include previously categorized transactions** to correct or clear labels. [Detailed steps](STATEMENT_MANAGER_GUIDE.md#5-categorize-similar-transactions)
 
 The same payment can appear in several exports. When the reference, date, direction and amount agree, the app combines complementary details. Check **Source differences** and the individual records under **Inspect combined sources**. Match worksheets show the original evidence rows. Use only **Enriched Transactions** for ledger totals.
 
@@ -94,7 +94,7 @@ The manager checks up to 30 opening rows for a likely header, then matches famil
 
 For the same owner, provider, profile and file type, a future file with the same headings can reuse this layout even if columns move. New or removed labels require another review. Correct a saved layout by adjusting the mapping on a new file and opting in again. Files with blank or repeated labels remain manual. Always confirm the preview, especially if the provider changed the meaning of a field without renaming it.
 
-**Optional local AI help** appears for eligible unfamiliar labels. Check the header row, select only non-sensitive column names and click **Ask local Ollama once**. This uses a locally installed `qwen2.5-coder:3b` on loopback. Review the suggestion and set the fields yourself. There is no automatic AI request, cloud fallback or requirement to install Ollama.
+**Optional local AI help** appears for eligible unfamiliar labels. Check the header row, select only non-sensitive column names and click **Ask local Ollama once**. Selected labels include up to three aligned masked examples. This uses a locally installed `qwen2.5-coder:3b` on loopback. Review the suggestion and set the fields yourself. There is no automatic AI request, cloud fallback or requirement to install Ollama.
 
 ### Try the synthetic example
 
