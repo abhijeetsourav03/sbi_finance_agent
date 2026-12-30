@@ -31,6 +31,12 @@ def sources(archive, history):
     return files
 
 
+def comparison_row(observation, **extra):
+    source = dict(observation)
+    return {"UPI description": source.pop("narration", None),
+            **extra, **source}
+
+
 def render(archive, history, show_rows):
     st.header("SBI enrichment")
     st.caption("One row per SBI movement. Match by date, amount and UPI details. "
@@ -112,7 +118,7 @@ def render(archive, history, show_rows):
         st.text(str(bank[k]["reference"]))
         options = dict(sorted(result.choices[k].items(), key=lambda entry: (
             "UPI reference" in entry[1], entry[1].count(",")), reverse=True))
-        show_rows([dict(Evidence=v, **o) for i, v in options.items() for o in result.sources[i]], "choices")
+        show_rows([comparison_row(o, Evidence=v) for i, v in options.items() for o in result.sources[i]], "choices")
         def option(i):
             o = result.combined(i)
             return f'{o["provider"]} / {o["profile"]} / {o["filename"]} / row {o["row_number"]} / {i[:10]}'
@@ -128,7 +134,7 @@ def render(archive, history, show_rows):
         with st.expander(f"Inspect combined sources for {len(multiple)} SBI movements"):
             st.caption("Each source is shown separately. Differences are flagged in the ledger. "
                        "Only the SBI amount counts.")
-            show_rows([dict(SBI_ID=k, Differences=", ".join(result.differences(i)), **o)
+            show_rows([comparison_row(o, SBI_ID=k, Differences=", ".join(result.differences(i)))
                        for k, i in multiple for o in result.sources[i]], "combined")
     review_categories(archive, result, labels, scope)
     with st.expander("Inspect SBI ledger and linked evidence"):

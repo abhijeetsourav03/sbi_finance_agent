@@ -4,7 +4,7 @@ from hashlib import sha256
 import json
 import re
 
-from .enrichment import day, money
+from .enrichment import day, money, refund_reference
 from .normalize import paise
 
 
@@ -86,6 +86,12 @@ def _save(archive, result, decisions):
             db.execute("INSERT INTO category_events(movement,category) VALUES(?,?)", (token, category))
 
 
+def paytm_details(result, observation_id):
+    """Keep the actual Paytm descriptions separate from other apps' narration."""
+    return list(dict.fromkeys(o["narration"].strip() for o in result.sources[observation_id]
+                              if o.get("provider") == "Paytm" and (o.get("narration") or "").strip()))
+
+
 def group_key(result, key):
     row = result.bank[key]
     side = "Debit" if money(row["debit"]) else "Credit"
@@ -94,11 +100,21 @@ def group_key(result, key):
         i = result.links[key][0]
         if set(result.differences(i)) & {"merchant", "counterparty", "vpa"}:
             return side, "Check sources", key
+        details = {" ".join(value.casefold().split()) for value in paytm_details(result, i)}
+        if len(details) > 1:
+            return side, "Check sources", key
+        if details:
+            detail = next(iter(details))
+            payee = re.sub(r"\b(?:upi|payment|paid|to|from|received|sent|transfer)\b", "", detail)
+            if any(ch.isalpha() for ch in payee):
+                return side, "Transaction Details", detail
         linked = result.combined(i)
         for field in ("vpa", "merchant", "counterparty"):
             value = " ".join((linked.get(field) or "").casefold().split())
             if value:
                 return side, field, value
+    if ref := refund_reference(row):
+        return side, "Possible refund", f"{day(row['date'])} / ref ending {ref[-4:]} / {key}"
     text = row["details"].casefold()
     # Collapse varying numeric bank references, retaining the actual payee text.
     text = " ".join(re.sub(r"\b\d{8,}\b", " ", text).split())
@@ -111,7 +127,7 @@ def group_key(result, key):
     meaningful = re.sub(r"\b(?:upi|dr|cr|dep|wdl|tfr|transfer|payment)\b", "", text, flags=re.I)
     if not any(ch.isalpha() for ch in meaningful):
         return side, "Individual", key
-    return side, "SBI description", text
+    return side, "Bank-only group", text
 
 
 def groups(result, include_labeled=False):

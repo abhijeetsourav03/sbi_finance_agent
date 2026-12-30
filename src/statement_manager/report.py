@@ -12,7 +12,8 @@ from .formats import excel_tables
 from .normalize import Observation
 
 FIELDS = [k for k in Observation.model_fields if k != "canonical_transaction_id"]
-LABELS = ["UPI " + ("amount (INR)" if k == "amount_paise" else k) for k in FIELDS]
+FIELD_LABELS = {"amount_paise": "amount (INR)", "narration": "description"}
+LABELS = ["UPI " + FIELD_LABELS.get(k, k) for k in FIELDS]
 LEDGER_FIELDS = [k for k in FIELDS if k not in {"transaction_date", "amount_paise", "direction"}]
 MONEY = {"debit", "credit", "balance", "UPI amount (INR)"}
 
@@ -37,7 +38,10 @@ def workbook(result):
     book = Workbook()
     book.remove(book.active)
     columns = list(next(iter(result.bank.values())))
-    headers = columns + ["Match", "Evidence", "Review required", "Suggested category", "Category evidence", "Your category", "Main category", "Subcategory", "UPI source count", "Source differences"] + ["UPI " + k for k in LEDGER_FIELDS]
+    extra_fields = [field for field in LEDGER_FIELDS if field != "narration"]
+    headers = columns + ["UPI description", "Match", "Evidence", "Review required",
+                         "Suggested category", "Category evidence", "Your category", "Main category",
+                         "Subcategory", "UPI source count", "Source differences"] + ["UPI " + k for k in extra_fields]
     if len(set(headers)) != len(headers):
         raise ValueError("SBI fields overlap enrichment columns.")
     for name, labels in [
@@ -54,7 +58,7 @@ def workbook(result):
         sheet.append(labels)
         sheet.freeze_panes = "B2"
         for j, label in enumerate(labels, 1):
-            sheet.column_dimensions[get_column_letter(j)].width = max(20, len(label)+3)
+            sheet.column_dimensions[get_column_letter(j)].width = 44 if label == "UPI description" else max(20, len(label)+3)
 
     def source(o):
         return [Decimal(o[k])/100 if k == "amount_paise" else o[k] for k in FIELDS]
@@ -65,18 +69,20 @@ def workbook(result):
         status = result.status(k)
         options = result.choices.get(k, {})
         proof, extra, differences, count = None, [], [], 0
+        description = None
         if k in result.links:
             i, _, proof = result.links[k]
             linked.add(i)
             combined = result.combined(i)
             count = len(result.sources[i])
             differences = result.differences(i)
-            extra = [combined[field] for field in LEDGER_FIELDS]
+            description = combined.get("narration")
+            extra = [combined[field] for field in extra_fields]
             options = {i: proof}
         elif not options:
             append(book["Unmatched SBI Transactions"], original, columns)
         append(book.worksheets[0], original + [
-            status, proof, bool((options and not extra) or differences),
+            description, status, proof, bool((options and not extra) or differences),
             result.suggestions.get(k), result.reasons.get(k), result.categories.get(k),
             *category_parts(result.categories.get(k)), count, ", ".join(differences) or None] + extra, headers)
         for i, evidence in options.items():

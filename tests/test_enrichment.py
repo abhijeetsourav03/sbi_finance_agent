@@ -218,6 +218,7 @@ def test_ledger_filters_and_help():
     result = reconcile(bank, [observation(provider="PhonePe", merchant="Test shop")])
     rows = ledger_rows(result)
     a, b = rows
+    assert list(COLUMNS)[:2] == ["date", "narration"] and "details" not in COLUMNS
     assert set(a) == set(b) == set(COLUMNS) and all(h for _, h in COLUMNS.values())
     assert filtered(rows, {"provider": {""}}) == [b]
     assert filtered(rows, {"match": {"Unmatched", "Exact"}, "direction": {"Debit"}}) == [a]
@@ -377,7 +378,7 @@ def test_tagged_review_in_app(tmp_path, monkeypatch):
     book = Workbook()
     book.active.append(PAYTM)
     book.active.append(["01/01/2025", "10:00", "Paid to Bengaluru metro", "", "",
-                        "-10.09", "000123456789", "", "", "Travel", ""])
+                        "-10.09", "000123456789", "", "Office commute", "Travel", ""])
     book.save(root / "upi/paytm/example.xlsx")
     app = AppTest.from_file("../statement_manager.py", default_timeout=15).run()
     app.radio(key="workspace").set_value("SBI enrichment").run()
@@ -389,8 +390,18 @@ def test_tagged_review_in_app(tmp_path, monkeypatch):
     assert not load_categories(store, result)
     assert result.suggestions == {"0":"Travel"}
     headers, row = excel_tables(workbook(result))["Enriched Transactions"]
+    assert row[headers.index("UPI description")] == "Paid to Bengaluru metro"
     assert not row[headers.index("Your category")] and row[headers.index("Suggested category")] == "Travel"
     app.toggle[0].set_value(True).run()
+    assert {"Paid to Bengaluru metro", "Office commute"} <= {t.value for t in app.text}
+    assert "UPI/DR/000123456789" not in {t.value for t in app.text}
+    assert any("Paid to Bengaluru metro" in option for s in app.selectbox
+               if s.label == "Similar transactions" for option in s.options)
+    tables = [frame.value for frame in app.dataframe if "Transaction Details" in frame.value.columns]
+    assert len(tables) == 2
+    for table in tables:
+        assert "SBI description" not in table.columns
+        assert table["Transaction Details"].tolist() == ["Paid to Bengaluru metro"]
     next(b for b in app.button if b.label == "Approve suggested category").click().run()
     assert not app.error and not app.exception
     assert load_categories(store, result) == ["Travel"]
@@ -464,7 +475,10 @@ def test_split_group_ui_preserves_exception(tmp_path, monkeypatch):
     app.checkbox[0].check().run()
     app.button[0].click().run()
     app.toggle[0].set_value(True).run()
-    next(m for m in app.multiselect if m.label.startswith("Apply to")).unselect("2").run()
+    assert not any(s.label == "Read full payment description" for s in app.selectbox)
+    picker = next(m for m in app.multiselect if m.label.startswith("Apply to"))
+    assert len(picker.value) == 3
+    picker.unselect("2").run()
     next(t for t in app.toggle if t.label == "Split by amount").set_value(True).run()
     next(t for t in app.text_input if t.label.startswith("Amount threshold")).input("10.09").run()
     next(t for t in app.text_input if t.label == "Lower group category").input("Metro | Travel").run()
@@ -475,3 +489,69 @@ def test_split_group_ui_preserves_exception(tmp_path, monkeypatch):
     load_categories(Archive(root, "local"), result)
     assert result.categories == {"0": "Metro | Travel", "1": "Top up"}
     assert "Top up" in excel_tables(workbook(result))["Enriched Transactions"][2]
+
+
+def test_comparison_separates_possible_and_confirmed_descriptions():
+    from src.statement_manager.ledger_ui import ledger_rows
+    from src.statement_manager.review_ui import comparison_row
+    bank = master(sample())
+    obs = observation(upi_reference=None, narration="Paid to Bengaluru Metro")
+    candidate = comparison_row(obs)
+    assert list(candidate)[0] == "UPI description" and "SBI description" not in candidate
+    assert candidate["UPI description"] == obs["narration"]
+    for approvals, expected in [({}, ""), ({"0": "a"}, obs["narration"])]:
+        result = reconcile(bank, [obs], approvals)
+        assert (ledger_rows(result)[0]["narration"] or "") == expected
+        headers, row = excel_tables(workbook(result))["Enriched Transactions"]
+        assert row[headers.index("UPI description")] == expected
+
+
+def test_paytm_details_drive_groups_across_sources():
+    from src.statement_manager.categories import groups
+    bank = master(sample(2))
+    bank["0"]["details"] += "/PG Gateway/Bank"
+    bank["1"]["details"] = "UPI/DR/123456789012/Another Gateway/Bank"
+    a = observation(provider="Paytm", narration="Paid to Bengaluru Metro")
+    b = observation("b", provider="Paytm", upi_reference="123456789012",
+                    narration="PAID  TO Bengaluru metro")
+    other = observation("c", provider="Google Pay", narration="Paid to gateway", vpa="example@bank")
+    assert groups(reconcile(bank, [other, a, b])) == {
+        ("Debit", "Transaction Details", "paid to bengaluru metro"): ["0", "1"]}
+    b["narration"] = "Paid to Grocery Store"
+    assert len(groups(reconcile(bank, [a, b]))) == 2
+    b["upi_reference"] = None
+    assert len(groups(reconcile(bank, [a, b]))) == 2
+
+
+def test_partial_refund_with_original_reference_requires_confirmation():
+    from src.statement_manager.category_ui import review_detail
+    bank = master(sample(2))
+    bank["1"].update(details="UPI/REF/000123456789/CR", debit="", credit="5.00", balance="94.91")
+    payment = observation(provider="Paytm", narration="Paid to Sample Shop")
+    refund = observation("b", provider="Paytm", direction="credit", amount_paise=500,
+                         narration="Refund from Sample Shop", upi_reference="123456789012")
+    result = reconcile(bank, [payment, refund])
+    assert result.counts == {"Exact": 1, "Probable": 1}
+    assert review_detail(result, "1", {})["Transaction Details"] == "Unconfirmed: Refund from Sample Shop"
+    headers, _, credit = excel_tables(workbook(result))["Enriched Transactions"]
+    assert not credit[headers.index("UPI description")]
+    confirmed = reconcile(bank, [payment, refund], {"1":"b"})
+    assert confirmed.status("1") == "Confirmed"
+    assert confirmed.combined("b")["narration"] == "Refund from Sample Shop"
+    summary = dict(excel_tables(workbook(confirmed))["Reconciliation Summary"])
+    assert Decimal(summary["Debit"]) == Decimal("10.09") and Decimal(summary["Credit"]) == Decimal("5.00")
+    for change in [dict(status="pending"), dict(amount_paise=501), dict(direction="debit"),
+                   dict(narration="Refund from Other"), dict(profile="other"),
+                   dict(payment_method="UPI Lite"), dict(transaction_date="2025-01-02")]:
+        assert reconcile(bank, [payment, refund | change]).status("1") == "Unmatched"
+
+
+def test_unverified_refund_credits_stay_separate():
+    from src.statement_manager.categories import groups
+    from src.statement_manager.category_ui import review_detail
+    bank = master(sample(2))
+    for k, row in bank.items():
+        row.update(details=f"UPI/REF/00012345678{k}/CR", debit="", credit="10.09")
+    result = reconcile(bank, [observation()])
+    assert result.counts == {"Unmatched": 2} and len(groups(result)) == 2
+    assert "No matching UPI credit" in review_detail(result, "0", {})["Transaction Details"]

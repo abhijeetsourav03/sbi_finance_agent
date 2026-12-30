@@ -70,3 +70,9 @@ categories.py separates debit and credit, prioritizes linked VPA, merchant and c
 Basic mapping and adaptive discovery use bounded masked examples. Adaptive plans can map provider_tag. The Paytm XLSX adapter retains Tags and reads historical provider-v1 tags from stored source rows. Older folder-only Paytm caches are rebuilt from their original file. Original normalized workbooks remain untouched.
 
 After comparison, suggest_categories evaluates each unapproved movement using linked provider tags and consistent approved labels within the same direction and similarity group in this comparison. A consistent approved example can refine a matching broad tag. Conflicts and uncertain links remain for manual review. Suggestions never feed further suggestions. Only explicit approval or replacement writes category_events. No transaction-level model calls are required.
+
+## Payment descriptions and refund review
+
+Paytm Transaction Details takes precedence over the SBI payee for review grouping when the payment is linked. Normalize whitespace and case for grouping, retain the original description for display and keep directions separate. The comparison tables omit the SBI description column. The workbook preserves all original SBI fields.
+
+UPI/REF credits require review. A linked original payment can support a candidate refund from the same provider and profile with the same merchant, compatible account information and a matching credit date and amount. A directly matching refund reference can also support a candidate. Neither route automatically enriches a credit. Unconfirmed refund descriptions appear only as review evidence. Separate unlinked credits keep their own review groups even if SBI uses identical boilerplate.

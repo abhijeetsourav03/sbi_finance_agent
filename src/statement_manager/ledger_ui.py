@@ -11,7 +11,8 @@ from .report import LEDGER_FIELDS
 # Display order and help are shared by the grid, column guide and filters.
 COLUMNS = {
     "date": ("SBI date", "Transaction date recorded by SBI. Date filters include both endpoints."),
-    "details": ("SBI description", "Original narration from the SBI master."),
+    "narration": ("UPI description", "Payment app description from exact or confirmed links. "
+                  "Check Review possible matches for unconfirmed descriptions."),
     "debit": ("Debit", "Rupees leaving the SBI account. A debit can also be a transfer."),
     "credit": ("Credit", "Rupees entering the SBI account. A credit can also be a refund."),
     "balance": ("Balance", "SBI balance after this movement, even when other rows are hidden."),
@@ -29,7 +30,6 @@ COLUMNS = {
     "merchant": ("Merchant", "Business named in the export. The name alone does not establish the purchase purpose."),
     "vpa": ("UPI address", "Virtual payment address (VPA), such as name@bank."),
     "notes": ("Payment notes", "Remarks supplied with the UPI payment."),
-    "narration": ("UPI description", "Original payment description from the UPI export."),
     "transaction_time": ("Payment time", "Time recorded by the payment app, with offset when supplied."),
     "status": ("Payment status", "Outcome reported by the app. A blank status means unknown."),
     "payment_method": ("Payment method", "Instrument or account information from the payment app."),
@@ -60,7 +60,7 @@ def ledger_rows(result):
         debit, credit = money(bank["debit"]), money(bank["credit"])
         main, sub = category_parts(result.categories.get(key))
         rows.append(dict(suggestion=result.suggestions.get(key), reason=result.reasons.get(key),
-                         main_category=main, subcategory=sub, transaction_id=key, date=day(bank["date"]), details=bank["details"],
+                         main_category=main, subcategory=sub, transaction_id=key, date=day(bank["date"]),
                          reference=bank["reference"], match=result.status(key), category=result.categories.get(key),
                          differences=", ".join(result.differences(i)) if i else "",
                          debit=debit or None, credit=credit or None, balance=money(bank["balance"]),
@@ -169,6 +169,7 @@ def render_ledger(result, scope):
         st.session_state.pop(page_key)
     page = st.number_input("Ledger page", 1, pages, key=page_key) if pages > 1 else 1
     st.dataframe([{k: shown(k, row[k]) for k in COLUMNS} for row in view[(page-1)*50:page*50]],
-                 column_config={k: st.column_config.Column(label, help=help_text, pinned=k == "date")
+                 column_config={k: st.column_config.Column(label, help=help_text, pinned=k == "date",
+                                                           width=300 if k == "narration" else None)
                                 for k, (label, help_text) in COLUMNS.items()},
                  hide_index=True, alt="Filtered SBI ledger with linked UPI details")

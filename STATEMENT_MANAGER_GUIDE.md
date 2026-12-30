@@ -40,7 +40,7 @@ If a file is rejected, check that you chose the right sheet and date format. Try
 1. Choose **SBI enrichment**. Check the displayed master file. Normally it is data/processed/sbi_master_transactions.xlsx. To use a different prepared master, upload it here.
 2. Under **UPI exports for this SBI account**, select one copy of each relevant statement. Prefer the imported entry with your profile name. Avoid selecting both the folder copy and the imported copy.
 3. Optionally enter the last four account digits. This helps only when the payment app identifies the account. Check your selection, tick the confirmation box and click **Compare transactions**.
-4. Expand **Inspect SBI ledger and linked evidence**. Open **Column guide** for definitions. Use **Filter columns** to narrow results by app or match status. **Clear filters** restores all rows. Filters do not change the saved report.
+4. Expand **Inspect SBI ledger and linked evidence**. Read **UPI description** beside the date. Check unconfirmed candidates in **Review possible matches**. The exported **Enriched Transactions** sheet shows **UPI description** immediately after the original SBI columns. Open **Column guide** for definitions. Use **Filter columns** to narrow results by app or match status. **Clear filters** restores all rows. Filters do not change the saved report.
 
 | Match | What to do |
 |---|---|
@@ -53,12 +53,16 @@ For example, if two payments of INR 500 occurred on the same day, compare their 
 
 If the same payment appears in multiple apps, expand **Inspect combined sources** when available. A vertical bar separates different values in the ledger. Check the original records for the source of each detail. Two different account endings require a decision. You can leave the export selection empty to work from SBI alone.
 
+### Credits marked UPI/REF
+
+SBI sometimes references the original purchase on a refund credit. The app keeps these credits separate for review. A possible refund can appear under **Review possible matches** when the date, amount and credit direction agree and there is either a matching reference or a matching merchant on the referenced purchase. Check the original and refund in the payment app before confirming. Unconfirmed descriptions are only review hints. If no eligible credit is available, leave the link open.
+
 ## 5. Categorize similar transactions
 
 After comparing transactions, open **Review automatically categorized transactions**. The proposed labels come from the payment app or from your approved examples in the same group. Check the reason and description. A tag can be too broad, even when the payment match is exact.
 
 1. Turn on **Review transaction groups** under **Categorize similar transactions**. The largest groups appear first. Money received and money sent appear separately.
-2. Pick a group. To review suggestions across payees, turn on **Group suggestions by category**. Turn it off to see groups without suggestions. Check its date range, total, SBI descriptions and linked details. A familiar name may cover several purposes.
+2. Pick a group. To review suggestions across payees, turn on **Group suggestions by category**. Turn it off to see groups without suggestions. Check the date range, total and **Transaction Details**. Linked Paytm payments use the original Paytm wording for grouping, ignoring differences in spacing and capitalization. Other apps show the linked UPI description. For groups with several payments and available details, use **Read full payment description** to inspect the text and payment notes. Inspecting a row leaves the category selection unchanged. A familiar name may cover several purposes.
 3. Only uncategorized rows start selected. For example, if nine of ten payments were for groceries and one was a gift, remove the gift from **Apply to these SBI rows**. Check the selected amount.
 4. If every selected row has the same suggestion, click **Approve suggested category** to accept it. To replace it, under **What category do these transactions belong to?**, type Groceries and press Enter. If you have already used that label, you can choose it under **Reuse a saved category**. Click **Save category**. The gift stays available for separate review. You can leave uncertain groups blank.
 5. To change a decision, enable **Include previously categorized transactions**. Select just the rows to change. Save a replacement label or choose **Clear selected categories**. A label never applies automatically to future payments.

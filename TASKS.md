@@ -68,3 +68,7 @@ Implemented masked row context, provider tag preservation and recovery for recog
 ## Amount-based group review
 
 Added a rupee threshold for selected payments, selectable equality handling and preview of both groups. Both labels use existing category events in one SQLite transaction. No standing rule is created.
+
+## Payment details and refund matching
+
+Prioritized Paytm Transaction Details in the review tables and groups. Added manual verification of UPI/REF credits, including partial refunds whose app reference differs from the original debit. Preserved the SBI master, one row per movement and user confirmation requirements.

@@ -3,11 +3,51 @@ from hashlib import sha256
 
 import streamlit as st
 
-from .categories import assign, assign_split, category_parts, groups, split_amounts
-from .enrichment import day, money, rupees
+from .categories import assign, assign_split, category_parts, groups, paytm_details, split_amounts
+from .enrichment import day, money, rupees, refund_reference
 
 
-def review_split(archive, result, labels, token, selected, amounts, summary):
+def descriptions(result, link, obs):
+    details = paytm_details(result, link[0]) if link else []
+    return {"Transaction Details": " | ".join(details) or obs.get("narration"),
+            "Payment notes": obs.get("notes") or ""}
+
+
+def review_detail(result, k, obs):
+    fields = descriptions(result, result.links.get(k), obs)
+    if k not in result.links and refund_reference(result.bank[k]):
+        options = result.choices.get(k, {})
+        if options:
+            names = [result.sources[i][0]["narration"] for i in options]
+            fields["Transaction Details"] = "Unconfirmed: " + " / ".join(names)
+        else:
+            fields["Transaction Details"] = "Possible refund (SBI REF). No matching UPI credit found."
+    return fields
+
+
+def payment_label(row):
+    text = " ".join((row["Transaction Details"] or "No UPI details").split())
+    if len(text) > 65:
+        text = text[:62] + "..."
+    return f'{row["Date"]} / {row["Amount"]} / {text} / SBI ID {row["SBI ID"]}'
+
+
+def show_descriptions(rows, token):
+    if not any(r["Transaction Details"] or r["Payment notes"] for r in rows.values()):
+        return
+    key = next(iter(rows))
+    if len(rows) > 1:
+        key = st.selectbox("Read full payment description", list(rows), key="description-"+token,
+                           format_func=lambda k: payment_label(rows[k]),
+                           help="Inspect one payment without changing the selection for categorization.")
+    record = rows[key]
+    for field in ("Transaction Details", "Payment notes"):
+        if record[field]:
+            st.caption(field)
+            st.text(record[field], width="stretch")
+
+
+def review_split(archive, result, labels, token, selected, amounts, rows):
     if len(selected) < 2:
         st.info("Select at least two payments to split this group.")
         return
@@ -31,7 +71,6 @@ def review_split(archive, result, labels, token, selected, amounts, summary):
     boundary = rupees(limit)
     headings = (f"Below {boundary}", f"{boundary} and above") if inclusive else (
         f"Up to and including {boundary}", f"Above {boundary}")
-    rows = {r["SBI ID"]: r for r in summary}
     categories = []
     st.caption("Choose a saved category or type a new one, for example Metro | Travel. "
                "Only the selected payments will change.")
@@ -81,16 +120,18 @@ def review_categories(archive, result, labels, scope):
                 row = result.bank[k]
                 link = result.links.get(k)
                 obs = result.combined(link[0]) if link else {}
-                preview.append({"Provisional category": label, "Reason": result.reasons[k],
-                                "Date": day(row["date"]), "SBI ID": k,
-                                "Direction": "Debit" if money(row["debit"]) else "Credit",
+                preview.append({"Provisional category": label,
                                 "Amount": rupees(money(row["debit"]) or money(row["credit"])),
-                                "SBI details": row["details"], "App": obs.get("provider"),
-                                "Description": obs.get("narration"), "Tag": obs.get("provider_tag")})
+                                **descriptions(result, link, obs), "Date": day(row["date"]),
+                                "Direction": "Debit" if money(row["debit"]) else "Credit",
+                                "Reason": result.reasons[k], "SBI ID": k,
+                                "App": obs.get("provider"), "Tag": obs.get("provider_tag")})
             st.dataframe(preview, hide_index=True, alt="Suggested categories awaiting human review")
             st.caption("Open Review transaction groups below to approve or change the suggestions.")
     if not st.toggle("Review transaction groups"):
         return
+    st.caption("Transaction Details uses Paytm's original text when linked. Other apps use their UPI description. "
+               "Credits and debits stay separate.")
     include = st.toggle("Include previously categorized transactions")
     choices = groups(result, include)
     if result.suggestions and not include and st.toggle("Group suggestions by category"):
@@ -104,35 +145,42 @@ def review_categories(archive, result, labels, scope):
 
     def describe(group):
         side, basis, name = group
+        if basis == "Transaction Details":
+            name = paytm_details(result, result.links[choices[group][0]][0])[0]
         suggested = sum(k in result.suggestions for k in choices[group])
         return f"{name} / {side} / {len(choices[group])} payments / {basis} / {suggested} suggested"
 
     group = st.selectbox("Similar transactions", list(choices), format_func=describe)
     ids = choices[group]
+    if group[1] == "Possible refund":
+        st.info("SBI marks this credit UPI/REF. Verify any candidate in Review possible matches before "
+                "using its description. A debit of the same amount alone cannot identify the refund.")
     summary, amounts = [], {}
     for k in ids:
         row = result.bank[k]
         amounts[k] = money(row["debit"]) or money(row["credit"])
         link = result.links.get(k)
         obs = result.combined(link[0]) if link else {}
-        summary.append({"SBI ID": k, "Date": day(row["date"]), "Amount": rupees(amounts[k]),
+        summary.append({"Date": day(row["date"]), "Amount": rupees(amounts[k]),
+                        **review_detail(result, k, obs), "SBI ID": k,
                         "Suggestion": result.suggestions.get(k), "Reason": result.reasons.get(k),
-                        "Provider tag": obs.get("provider_tag"), "Your category": result.categories.get(k), "SBI details": row["details"],
+                        "Provider tag": obs.get("provider_tag"), "Your category": result.categories.get(k),
                         "Match": result.status(k), "Merchant": obs.get("merchant"),
                         "Counterparty": obs.get("counterparty"), "VPA": obs.get("vpa"),
-                        "Description": obs.get("narration"), "Notes": obs.get("notes"),
                         "App": obs.get("provider")})
     dates = [r["Date"] for r in summary]
     st.text(f"{len(ids)} transactions / {rupees(sum(amounts.values()))} / {min(dates)} to {max(dates)}")
     st.dataframe(summary, hide_index=True, alt="SBI movements and linked details for this group")
     token = sha256(repr((scope, group, ids, [result.categories.get(k) for k in ids])).encode()).hexdigest()
+    by_id = {r["SBI ID"]: r for r in summary}
+    show_descriptions(by_id, token)
     defaults = [k for k in ids if k not in result.categories]
     selected = st.multiselect("Apply to these SBI rows", ids, default=defaults, key="pick-"+token,
-                              format_func=lambda k: f"{k} / {day(result.bank[k]['date'])} / {rupees(amounts[k])}")
+                              format_func=lambda k: payment_label(by_id[k]))
     st.caption(f"Selected {len(selected)} of {len(ids)} / {rupees(sum(amounts[k] for k in selected))}. "
                "Remove any exceptions before saving. Leave uncertain rows unassigned.")
     if len(ids) > 1 and st.toggle("Split by amount", key="split-"+token):
-        review_split(archive, result, labels, token, selected, amounts, summary)
+        review_split(archive, result, labels, token, selected, amounts, by_id)
         return
     proposals = {result.suggestions.get(k) for k in selected}
     accept = len(proposals) == 1 and None not in proposals
