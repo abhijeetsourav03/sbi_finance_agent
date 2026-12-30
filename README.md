@@ -22,9 +22,15 @@ Use the [startup command](#startup-and-import) below. Upload a synthetic or loca
 
 The [baseline](ADAPTIVE_BASELINE.md) and [live experiment](ADAPTIVE_EXPERIMENT.md) describe measured results. Run the synthetic experiment with .\.venv\Scripts\python.exe adaptive_experiment.py. It simulates a reviewer and never uses your statements.
 
+### Categorize similar payments
+
+Open **SBI enrichment**, confirm the account selection and click **Compare transactions**. You can leave the UPI selection empty to review the master alone. Turn on **Review transaction groups**. Select a group, check the total and remove exceptions from the selected SBI rows. Type a new category or pick a previously used one, then choose **Save category**. Enable **Include previously categorized transactions** to correct or clear labels. [Detailed steps](STATEMENT_MANAGER_GUIDE.md#5-categorize-similar-transactions)
+
+The same payment can appear in several exports. When the reference, date, direction and amount agree, the app combines complementary details. Check **Source differences** and the individual records under **Inspect combined sources**. Match worksheets show the original evidence rows. Use only **Enriched Transactions** for ledger totals.
+
 ### SBI enrichment
 
-Start the app with the command below and select **SBI enrichment** in the sidebar. The local workspace offers data/processed/sbi_master_transactions.xlsx. Other workspaces require an uploaded master. Select one copy of each UPI export for the account. Choose imported files for named profiles or recognized folder files for comparison without creating an import. Skip ancillary Takeout CSVs. Confirm the account selection and click **Compare transactions**.
+Start the app with the command below and select **SBI enrichment** in the sidebar. The local workspace offers data/processed/sbi_master_transactions.xlsx. Other workspaces require an uploaded master. Optionally select one copy of each UPI export for the account. Choose imported files for named profiles or recognized folder files for comparison without creating an import. Skip ancillary Takeout CSVs. Confirm the account selection and click **Compare transactions**.
 
 Review possible matches before confirming them. Account suffix filtering only helps where the payment instrument identifies an account. Existing archived observations retain their original fields. A folder file matching a confirmed import uses the imported profile and records. Confirmations and undo events persist for the same owner, workbook bytes, source selection and account filter.
 
@@ -104,7 +110,7 @@ Run the synthetic suite with `.\.venv\Scripts\python.exe -m pytest tests -q`. Se
 
 The original instructions below describe the intended workflow. The current checkout has known extraction and master-builder issues listed in TASKS.md. The Statement Manager runs independently.
 
-Automatically fetch SBI bank statements from Gmail, decrypt and validate Excel files, consolidate transactions, and generate a categorized transaction workbook.
+Automatically fetch SBI bank statements from Gmail, decrypt and validate Excel files, consolidate transactions, and prepare a master workbook for human review.
 
 ## 1. Setup
 
@@ -158,12 +164,12 @@ Master Transaction Consolidation
 (src/master_transaction_builder.py)
     |
     v
-Transaction Categorization
-(src/transaction_categorizer.py)
+Human category review
+(statement_manager.py, SBI enrichment)
     |
     v
-Categorized Transactions
-(data/processed/sbi_categorized_transactions.xlsx)
+Enriched Transactions with your categories
+(downloaded workbook)
 ```
 
 ## 3. Run the Pipeline
@@ -192,38 +198,8 @@ Decrypts statements, extracts and validates transactions, and consolidates overl
 
 Output: `data/processed/sbi_master_transactions.xlsx`
 
-**Step 3 — Categorize transactions**
+**Step 3. Review the master and export your decisions**
 
-```powershell
-python -m src.transaction_categorizer
-```
+Use [Statement Manager](STATEMENT_MANAGER_GUIDE.md) to compare payment exports, assign categories to selected groups and download the enriched workbook. The older keyword categorization command has been retired. Existing files remain unchanged.
 
-Applies the custom categorization rules.
-
-Output: `data/processed/sbi_categorized_transactions.xlsx`
-
-
-## 4. Final Output
-
-`data/processed/sbi_categorized_transactions.xlsx`
-
-The **Categorized Transactions** worksheet contains seven columns:
-
-| Column | Description |
-|---|---|
-| date | Transaction date |
-| daily_txn | Daily transaction sequence |
-| transaction_type | Expense, Trading, Loan, Transfer, etc. |
-| category | Assigned category |
-| credit | Amount received |
-| debit | Amount sent |
-| balance | Account balance |
-
-Additional worksheets provide monthly category totals, transactions needing review, and an overview.
-
-## 5. Notes
-
-- Run the three commands in sequence whenever you want to refresh the transaction data.
-- Overlapping statements are consolidated to avoid duplicate transactions.
-- Unclassified transactions remain available for review.
-- Never commit `.env`, Gmail credentials, bank statements, or generated financial data to Git.
+Keep credentials, original statements, the local database and generated workbooks private.

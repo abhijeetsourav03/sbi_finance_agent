@@ -227,3 +227,120 @@ def test_ledger_filters_and_help():
     assert filtered(rows, {}, sort="balance") == [b, a]
     assert filtered(rows, {}, sort="credit", descending=True) == [b, a]
     assert rows == [a, b] and len(result.bank) == 2
+
+
+def test_combined_sources_preserve_evidence_and_sbi_totals():
+    first = observation(provider="Paytm", merchant="Store", filename="original.xlsx")
+    second = observation("b", provider="Google Pay", vpa="store@bank", notes="Order", filename="other.csv")
+    for items in ([first, second], [second, first]):
+        result = reconcile(master(sample()), items)
+        assert result.counts == {"Exact": 1}
+        from src.statement_manager.ledger_ui import ledger_rows
+        row, = ledger_rows(result)
+        assert row["merchant"] == "Store" and row["vpa"] == "store@bank" and row["notes"] == "Order"
+        tabs = excel_tables(workbook(result))
+        headers, values = tabs["Enriched Transactions"]
+        assert values[headers.index("UPI source count")] == "2"
+        assert values[headers.index("UPI merchant")] == "Store"
+        assert values[headers.index("UPI vpa")] == "store@bank"
+        assert len(tabs["Exact Matches"]) == 3
+        assert dict(tabs["Reconciliation Summary"])["Debit"] == "10.09"
+        assert not first["vpa"] and not second["merchant"]
+
+
+def test_conflicting_sources_and_unverified_matches():
+    from src.statement_manager.categories import group_key
+    a = observation(provider="A", merchant="One")
+    b = observation("b", provider="B", merchant="Two")
+    result = reconcile(master(sample()), [a, b])
+    assert group_key(result, "0")[1] == "Check sources"
+    assert result.differences("a") == ["merchant"]
+    assert result.combined("a")["merchant"] == "One | Two"
+    a["payment_method"], b["payment_method"] = "SBI xxxx1234", "SBI xxxx9876"
+    assert reconcile(master(sample()), [a, b]).status("0") == "Ambiguous"
+    a["payment_method"] = b["payment_method"] = None
+    a["upi_reference"] = b["upi_reference"] = None
+    assert reconcile(master(sample()), [a, b]).status("0") == "Ambiguous"
+
+
+def test_group_decisions_are_specific_persistent_and_reversible(tmp_path):
+    from src.statement_manager.categories import assign, groups, load_categories
+    store = Archive(tmp_path, "owner")
+    bank = master(sample(2))
+    for k in bank:
+        bank[k]["details"] = "UPI/DR/00012345678"+k+"/Sample Shop/Bank"
+    result = reconcile(bank, [])
+    assert list(groups(result).values()) == [["0", "1"]]
+    assign(store, result, ["1"], "Weekly groceries")
+    with pytest.raises(ValueError):
+        assign(store, result, ["0", "1"], "Stale selection")
+    with pytest.raises(ValueError):
+        assign(store, result, ["0"], "  ")
+    updated = reconcile(bank, [observation()])
+    assert load_categories(Archive(tmp_path, "owner"), updated) == ["Weekly groceries"]
+    assert updated.categories == {"1": "Weekly groceries"}
+    assert list(groups(updated).values()) == [["0"]]
+    headers, first, second = excel_tables(workbook(updated))["Enriched Transactions"]
+    assert not first[headers.index("Your category")]
+    assert second[headers.index("Your category")] == "Weekly groceries"
+    assert not load_categories(Archive(tmp_path, "other"), result)
+    assert not result.categories
+    assign(store, updated, ["1"], None)
+    load_categories(store, updated)
+    assert not updated.categories
+    with store.connect() as db:
+        assert db.execute("SELECT COUNT(*) FROM category_events").fetchone()[0] == 2
+
+
+def test_group_ui_assign_and_reopen(tmp_path, monkeypatch):
+    root = tmp_path / "statement_manager"
+    monkeypatch.setenv("STATEMENT_ROOT", str(root))
+    monkeypatch.setenv("STATEMENT_OWNER", "local")
+    (tmp_path / "processed").mkdir()
+    book = load_workbook(BytesIO(sample(2)))
+    for n in (2, 3):
+        book.active.cell(n, 3).value = f"UPI/DR/00012345678{n}/Store/Bank"
+    path = tmp_path / "processed/sbi_master_transactions.xlsx"
+    book.save(path)
+    app = AppTest.from_file("../statement_manager.py", default_timeout=15).run()
+    app.radio(key="workspace").set_value("SBI enrichment").run()
+    app.checkbox[0].check().run()
+    app.button[0].click().run()
+    app.toggle[0].set_value(True).run()
+    assert not app.exception
+    picker = next(m for m in app.multiselect if m.label.startswith("Apply to"))
+    assert len(picker.value) == 2
+    picker.unselect("0").run()
+    next(s for s in app.text_input if s.label.startswith("What category")).input("Test label").run()
+    next(b for b in app.button if b.label == "Save category").click().run()
+    assert not app.exception and not app.error
+    from src.statement_manager.categories import load_categories
+    result = reconcile(master(path.read_bytes()), [])
+    assert load_categories(Archive(root, "local"), result) == ["Test label"]
+    assert result.categories == {"1": "Test label"}
+
+    next(s for s in app.selectbox if s.label == "Reuse a saved category").select("Test label").run()
+    next(b for b in app.button if b.label == "Save category").click().run()
+    assert not app.exception and not app.error
+    load_categories(Archive(root, "local"), result)
+    assert result.categories == {"0": "Test label", "1": "Test label"}
+
+
+def test_group_similar_approved_payees_but_separate_directions():
+    from src.statement_manager.categories import groups
+    bank = master(sample(2))
+    bank["1"]["details"] = "UPI/DR/123456789012"
+    items = [observation(vpa="Alex@bank"), observation("b", upi_reference="123456789012", vpa="alex@bank")]
+    assert list(groups(reconcile(bank, items)).values()) == [["0", "1"]]
+    bank["1"].update(debit="", credit="10.09", details="UPI/CR/123456789012")
+    items[1]["direction"] = "credit"
+    assert len(groups(reconcile(bank, items))) == 2
+
+
+def test_multiple_sources_only_link_after_confirmation():
+    bank = master(sample(2))
+    items = [observation(provider="A", notes="Receipt"), observation("b", provider="B", merchant="Store")]
+    assert reconcile(bank, items).counts == {"Ambiguous": 2}
+    result = reconcile(bank, items[::-1], {"0": "a"})
+    assert result.counts == {"Confirmed": 1, "Unmatched": 1}
+    assert len(excel_tables(workbook(result))["Confirmed Matches"]) == 3

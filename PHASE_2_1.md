@@ -102,3 +102,7 @@ Run the following from the repository root for a synthetic regression check. The
 ## Remaining boundaries
 
 The legacy SBI builder still has unresolved extractor dependencies. Generic SBI imports do not regenerate the master. This branch prepares evidence for later categorization. Personalized purpose rules, spending categories, a categorization review center and final analysis-ready publication remain future work. Android collection and AutoGen synchronization are outside this branch's extraction work.
+
+## Subsequent feature update
+
+The original snapshot above predates grouped human categorization. The legacy keyword CLI has been removed. Open SBI enrichment and enable Review transaction groups to assign, reuse, correct or clear your own labels. SQLite category_events preserves decisions. Enriched Transactions includes Your category, UPI source count and Source differences. The report still uses eight sheets. Several compatible source observations can now support one movement. See the [updated user guide](STATEMENT_MANAGER_GUIDE.md#5-categorize-similar-transactions).

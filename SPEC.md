@@ -35,3 +35,9 @@ Inspect generic tables, find compatible approved configurations and validate all
 ## Signed document review
 
 For a new single-table proposal, Python may suggest the opposite sign convention only when the printed count agrees, both directional totals disagree and the alternate interpretation passes full verification. Display the change and require explicit sign confirmation. Preserve manual choices. Equal totals provide limited sign evidence.
+
+## Grouped category review
+
+Allow users to label selected SBI movements even without UPI evidence. Grouping helps selection and never assigns a label by itself. Preserve unassigned rows, exclude already assigned rows from the default selection and support corrections. Show the count, date range, total in rupees and individual movements before saving. Include the current human label in the ledger and report.
+
+For the same movement, retain complementary observations from multiple sources when a single shared 12-digit identifier, date, paise and direction agree. Conflicting recognized account endings require review. A source group may enrich at most one SBI movement.

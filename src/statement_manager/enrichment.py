@@ -1,6 +1,6 @@
 """One SBI movement per output row. Observations are evidence only."""
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 import re
@@ -135,6 +135,27 @@ class Result:
     links: dict
     choices: dict
 
+    sources: dict = field(default_factory=dict)
+    categories: dict = field(default_factory=dict)
+
+    def combined(self, i):
+        rows = self.sources[i]
+        if len(rows) == 1:
+            return rows[0]
+        merged = dict(rows[0])
+        for name in merged:
+            values = list(dict.fromkeys(r.get(name) for r in rows if r.get(name) not in (None, "")))
+            if len(values) == 1:
+                merged[name] = values[0]
+            elif len(values) > 1:
+                merged[name] = " | ".join(map(str, values))
+        return merged
+
+    def differences(self, i):
+        rows = self.sources[i]
+        fields = ("merchant", "counterparty", "vpa", "mcc", "transaction_time", "payment_method")
+        return [f for f in fields if len({str(r[f]).strip().casefold() for r in rows if r.get(f)}) > 1]
+
     def status(self, key):
         if key in self.links:
             return self.links[key][1]
@@ -152,19 +173,32 @@ def reconcile(bank, records, approved=None, account=""):
     observations = {o["observation_id"]: o for o in records}
     if len(observations) != len(records):
         raise ValueError("Select each source observation once.")
-    seen = set()
+    clusters = defaultdict(list)
     by_day = defaultdict(lambda: defaultdict(list))
     for i, o in observations.items():
         suffix = account_suffix(o["payment_method"] or "")
         if hold(o) or (account and suffix and suffix != account):
             continue
         key = (o["transaction_date"], o["amount_paise"], o["direction"])
-        sig = (*key, tuple(sorted(identifiers(o))))
-        if sig[-1] and sig in seen:
-            continue
-        if sig[-1]:
-            seen.add(sig)
-        by_day[key[0]][key[1:]].append(i)
+        # Without a shared network reference even identical amounts remain independent.
+        ref = next(iter(identifiers(o)), None)
+        clusters[key, ref, None if ref else i].append(o)
+
+    sources, representative = {}, {}
+    for (key, _ref, _unique), group in clusters.items():
+        suffixes = {account_suffix(o["payment_method"] or "") for o in group} - {None}
+        # Conflicting instruments must compete for a manual decision.
+        bundles = [[o] for o in group] if len(suffixes) > 1 else [group]
+        for bundle in bundles:
+            i = bundle[0]["observation_id"]
+            rows = {}
+            for o in bundle:
+                representative[o["observation_id"]] = i
+                origin = (o.get("provider"), o.get("sha256") or o.get("filename"),
+                          o.get("sheet"), o.get("row_number"))
+                rows.setdefault(origin, o)
+            sources[i] = list(rows.values())
+            by_day[key[0]][key[1:]].append(i)
 
     exact, edges = defaultdict(list), defaultdict(dict)
     for k, row in bank.items():
@@ -191,8 +225,8 @@ def reconcile(bank, records, approved=None, account=""):
                 if len(numbers) == 1 and "upi" in text and not (refs(text) - numbers):
                     exact[k].append(i)
             for field in ("vpa", "counterparty", "merchant", "transaction_time"):
-                value = o[field]
-                if value and len(value) >= 4 and value.lower() in text:
+                if any(value and len(value) >= 4 and value.lower() in text
+                       for value in (source[field] for source in sources[i])):
                     proof += ", " + field
             edges[k][i] = proof
     frequency = Counter(i for ids in exact.values() for i in ids)
@@ -200,6 +234,7 @@ def reconcile(bank, records, approved=None, account=""):
              if len(ids) == 1 and frequency[ids[0]] == 1}
     used = {v[0] for v in links.values()}
     for k, i in (approved or {}).items():
+        i = representative.get(i, i)
         if k in links or i in used or i not in edges.get(k, {}):
             raise ValueError("Decision no longer valid. Recheck the selected sources.")
         links[k] = (i, "Confirmed", edges[k][i])
@@ -209,4 +244,4 @@ def reconcile(bank, records, approved=None, account=""):
     # Downstream review and categorization can only see evidence for an SBI row.
     relevant = used | {i for ids in choices.values() for i in ids}
     evidence = {i: o for i, o in observations.items() if i in relevant}
-    return Result(bank, evidence, links, choices)
+    return Result(bank, evidence, links, choices, {i: sources[i] for i in relevant})

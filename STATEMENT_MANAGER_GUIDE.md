@@ -1,10 +1,10 @@
 # Statement Manager on Windows
 
-Use this guide to add details from payment apps to your SBI transactions. You will finish with a separate Excel report. Your SBI master stays unchanged. The app does not assign spending categories yet.
+Use this guide to add details from payment apps to your SBI transactions. You will finish with a separate Excel report. Your SBI master stays unchanged. You choose the categories. The app groups similar transactions to save you time.
 
 ## 1. Get ready
 
-You need the prepared SBI master workbook and at least one payment history export for the same SBI account. Keep the original downloads. You can select them directly from Downloads. No phone connection or notifications are needed.
+You need the prepared SBI master workbook and, for extra detail, payment history exports for that account. Keep the original downloads. You can select them directly from Downloads. No phone connection or notifications are needed.
 
 If your statements already appear in **Import history** with the status **Imported**, go straight to step 4. If you have only raw bank statements, you still need a prepared workbook containing the **Master Transactions** sheet. Saving a raw file here does not build that workbook.
 
@@ -51,7 +51,19 @@ If a file is rejected, check that you chose the right sheet and date format. Try
 
 For example, if two payments of INR 500 occurred on the same day, compare their reference numbers before linking them. A payment app entry with no SBI movement adds no money to the ledger. A payment processor name alone cannot tell you what you bought.
 
-## 5. Save and check the result
+If the same payment appears in multiple apps, expand **Inspect combined sources** when available. A vertical bar separates different values in the ledger. Check the original records for the source of each detail. Two different account endings require a decision. You can leave the export selection empty to work from SBI alone.
+
+## 5. Categorize similar transactions
+
+1. Turn on **Review transaction groups** under **Categorize similar transactions**. The largest groups appear first. Money received and money sent appear separately.
+2. Pick a group. Check its date range, total, SBI descriptions and linked details. A familiar name may cover several purposes.
+3. Only uncategorized rows start selected. For example, if nine of ten payments were for groceries and one was a gift, remove the gift from **Apply to these SBI rows**. Check the selected amount.
+4. Under **What category do these transactions belong to?**, type Groceries and press Enter. If you have already used that label, you can choose it under **Reuse a saved category**. Click **Save category**. The gift stays available for separate review. You can leave uncertain groups blank.
+5. To change a decision, enable **Include previously categorized transactions**. Select just the rows to change. Save a replacement label or choose **Clear selected categories**. A label never applies automatically to future payments.
+
+Look for **Your category** in the ledger and in the newly built Excel report. The app remembers decisions for unchanged SBI rows when you add more payment exports.
+
+## 6. Save and check the result
 
 **Compare transactions** gives you a preview. Take these steps to keep a report.
 

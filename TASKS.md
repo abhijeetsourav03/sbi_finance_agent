@@ -6,7 +6,7 @@ Initial branch `feature/phase-2.1-transaction-categorization` was renamed from v
 
 * Gmail downloads allowed attachments with a message/part/name manifest. At audit time the default input was data/raw_statements. This identifies attachments, not identical bytes across downloads.
 * The legacy master expects a single sheet from encrypted Email_Statement Excel files. Its extractor is byte-identical to excel_reader and lacks extract_sheet and validate_statement. The conflicts list is commented out. Date and daily sequence can conflate different movements, and float conversion loses exact-money guarantees. Do not run this path for new uploads.
-* The categorizer uses static narration rules and produces categorized, monthly, review and overview sheets. It lacks personalized approval, rule versions and cross-source matching. Retain this CLI unchanged.
+* The categorizer uses static narration rules and produces categorized, monthly, review and overview sheets. It lacks personalized approval, rule versions and cross-source matching. The original CLI was subsequently retired in favor of grouped human review.
 * Reuse openpyxl, existing local Python environment, provider-independent master column names and exact IDs where supplied. Isolate uploads from Gmail, credentials, existing files and private statements. No AutoGen changes.
 
 ## Milestones and acceptance
@@ -56,3 +56,7 @@ Remaining limits include complex scans, free-form PDF boundaries, unsupported su
 - [x] Audit unfamiliar Orbit CSV discovery, constrain title-based reuse and validate alternate signed interpretations against independent totals.
 - [x] Exercise local discovery, saved layout reuse, SQLite and workbook agreement, and Streamlit sign confirmation. See ADAPTIVE_EXPERIMENT.md.
 - [ ] Validate further real-world layouts with local review. Legacy SBI generation remains separate. Categorization is outside this milestone.
+
+## Grouped human review
+
+Implemented shared-reference evidence aggregation, source differences, per-owner human category decisions, correction and clearing, and Excel export. Retired the keyword categorizer. Reusable automatic rules remain outside this change.

@@ -46,3 +46,9 @@ folder_tables stores folder CSV/XLSX records as normalized JSON with integer pai
 ## Adaptive preview evidence
 
 processing_runs.statistics.mismatches lists failed source summary labels. When Python suggests reversing signs, metrics.original_direction stores the initial signed strategy and metrics.original_validation stores the first validation counts, totals in paise and failed checks. The saved preview plan differs from that proposal only in its direction. The review count measures issues and may include document-level mismatches.
+
+## Category decisions and combined evidence
+
+The owner database stores category_events(event, movement, category, created). Movement is a SHA-256 fingerprint of the SBI transaction ID, normalized date, details, reference, debit, credit and balance. Amounts use integer paise. The latest event wins. A null label clears a decision. Changing identity fields requires fresh review. Names are free text up to 100 printable characters.
+
+Your category is the current user label. A blank is unassigned. UPI source count measures linked source rows. Source differences lists disagreements in merchant, counterparty, VPA, MCC, time or instrument. Review required covers unresolved match candidates and flagged linked differences. Evidence sheets may repeat SBI IDs. Financial totals use each SBI movement once.

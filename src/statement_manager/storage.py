@@ -75,6 +75,10 @@ class Archive:
                 CREATE TABLE IF NOT EXISTS source_rows(
                     digest TEXT REFERENCES imports, row_number INTEGER, cells TEXT NOT NULL,
                     PRIMARY KEY(digest,row_number));
+                CREATE TABLE IF NOT EXISTS category_events(
+                    event INTEGER PRIMARY KEY, movement TEXT NOT NULL, category TEXT,
+                    created TEXT DEFAULT CURRENT_TIMESTAMP);
+                CREATE INDEX IF NOT EXISTS category_history ON category_events(movement, event);
                 CREATE TABLE IF NOT EXISTS match_events(
                     event INTEGER PRIMARY KEY, scope TEXT NOT NULL,
                     bank_id TEXT NOT NULL, observation_id TEXT,

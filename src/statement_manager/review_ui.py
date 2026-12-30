@@ -5,6 +5,8 @@ from zipfile import BadZipFile
 
 import streamlit as st
 
+from .categories import load_categories
+from .category_ui import review_categories
 from .enrichment import master, reconcile, rupees, money
 from .inbox import candidates
 from .pdf_layout import LayoutRequired
@@ -44,6 +46,7 @@ def render(archive, history, show_rows):
     if account and (not account.isascii() or not account.isdigit() or len(account) != 4):
         st.warning("Enter exactly four digits.")
         return
+    st.caption("Leave exports empty to categorize the SBI master alone.")
     allowed = st.checkbox("I checked the selected sources for this SBI account and understand that only SBI movements enter the ledger.")
     selection = ("processed-v1", archive.owner, upload.file_id if upload else None, names, allowed, account)
     state = st.session_state
@@ -51,7 +54,7 @@ def render(archive, history, show_rows):
         state.pop("run_data", None)
         state.pop("layout_prompt", None)
         state["selection"] = selection
-    compare = st.button("Compare transactions", type="primary", disabled=not (allowed and names and (local or upload)))
+    compare = st.button("Compare transactions", type="primary", disabled=not (allowed and (local or upload)))
     ask_pdf = False
     if "layout_prompt" in state and not compare:
         st.text(state.layout_prompt)
@@ -92,6 +95,7 @@ def render(archive, history, show_rows):
                 "See the Validation Report for row numbers and fields.")
     decisions = archive.decisions(scope)
     result = reconcile(bank, records, decisions, account)
+    labels = load_categories(archive, result)
     for col, label in zip(st.columns(6), ["SBI rows", "Exact", "Confirmed", "Probable", "Ambiguous", "Unmatched"]):
         col.metric(label, len(bank) if label == "SBI rows" else result.counts[label])
     st.caption(f"{len(result.links):,} of {len(bank):,} SBI transactions enriched. "
@@ -108,9 +112,9 @@ def render(archive, history, show_rows):
         st.text(str(bank[k]["reference"]))
         options = dict(sorted(result.choices[k].items(), key=lambda entry: (
             "UPI reference" in entry[1], entry[1].count(",")), reverse=True))
-        show_rows([dict(Evidence=v, **result.observations[i]) for i, v in options.items()], "choices")
+        show_rows([dict(Evidence=v, **o) for i, v in options.items() for o in result.sources[i]], "choices")
         def option(i):
-            o = result.observations[i]
+            o = result.combined(i)
             return f'{o["provider"]} / {o["profile"]} / {o["filename"]} / row {o["row_number"]} / {i[:10]}'
         selected = st.selectbox("Verified observation", list(options), index=None, format_func=option, key="choice-"+k)
         if st.button("Confirm match", disabled=selected is None):
@@ -119,6 +123,14 @@ def render(archive, history, show_rows):
     if decisions and st.button("Undo last confirmation"):
         archive.decide(scope, decisions, next(reversed(decisions)), None)
         st.rerun()
+    multiple = [(k, i) for k, (i, _, _) in result.links.items() if len(result.sources[i]) > 1]
+    if multiple:
+        with st.expander(f"Inspect combined sources for {len(multiple)} SBI movements"):
+            st.caption("Each source is shown separately. Differences are flagged in the ledger. "
+                       "Only the SBI amount counts.")
+            show_rows([dict(SBI_ID=k, Differences=", ".join(result.differences(i)), **o)
+                       for k, i in multiple for o in result.sources[i]], "combined")
+    review_categories(archive, result, labels, scope)
     with st.expander("Inspect SBI ledger and linked evidence"):
         render_ledger(result, scope)
     st.info("Confirmations are saved locally for this owner, workbook, account filter and source selection.")

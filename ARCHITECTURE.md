@@ -33,7 +33,7 @@ For unfamiliar layouts only, a user action can send up to 16 selected, filtered 
 
 The separate SBI enrichment workspace reads the master and selected archived observations or preview-only folder exports. The matcher indexes by date then exact amount and direction. A unique shared 12-digit reference with UPI context can link automatically. Competing candidates stay open. VPA, merchant, counterparty and time are supporting evidence. Missing status remains unknown. Checks for other instruments and accounts are partial. The user verifies the file selection.
 
-The report writer builds a new workbook, checks one-to-one links and rereads original SBI columns, including every debit, credit and balance. Only SBI rows contribute to totals. No AI calls or changes to Gmail, AutoGen or the legacy builder.
+The report writer builds a new workbook, checks that each evidence group links to one movement and rereads original SBI columns, including every debit, credit and balance. Only SBI rows contribute to totals. No AI calls or changes to Gmail, AutoGen or the legacy builder.
 
 ## Repeated payment PDFs
 
@@ -58,3 +58,9 @@ Adaptive discovery and the older UI suggestion actions record loopback usage whe
 Inspection recognizes short standalone provider titles ending in UPI statement or bank statement within the first ten pre-header rows. A unique title constrains discovery under Other. Title-bearing layouts have distinct fingerprints and may require fresh approval. Existing versions are retained. The title is an untrusted hint.
 
 For fresh discovery without clarification, workflow tests an opposite signed interpretation only for one table on one sheet with both directions present and exactly two directional summary mismatches. The extraction engine reruns every check. Limited evidence, including OCR or equal directional totals, cannot justify the change. The preview shows a warning. Approval still revalidates the selected plan.
+
+## Multiple sources and human categories
+
+Reconciliation groups compatible sources before matching. A representative observation ID preserves the existing confirmation interface. Member IDs resolve to the group on replay. Without a shared reference records compete independently. Only linked groups supply merged details to the ledger and category review. Distinct values appear side by side. The match sheets retain individual records and their provenance. A difference in payee identity isolates the SBI movement from bulk groups.
+
+categories.py separates debit and credit, prioritizes linked VPA, merchant and counterparty, then considers the SBI payee and normalized descriptions. Uninformative rows stay individual. category_ui.py asks for a label and explicit selection. SQLite records one event per selected SBI movement in a transaction, checking for stale decisions. Choices belong to the current owner and remain valid when the UPI selection changes. No keyword categorizer, external service or automatic future rule runs.

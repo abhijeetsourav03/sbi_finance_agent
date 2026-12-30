@@ -36,7 +36,7 @@ def workbook(result):
     book = Workbook()
     book.remove(book.active)
     columns = list(next(iter(result.bank.values())))
-    headers = columns + ["Match", "Evidence", "Review required"] + ["UPI " + k for k in LEDGER_FIELDS]
+    headers = columns + ["Match", "Evidence", "Review required", "Your category", "UPI source count", "Source differences"] + ["UPI " + k for k in LEDGER_FIELDS]
     if len(set(headers)) != len(headers):
         raise ValueError("SBI fields overlap enrichment columns.")
     for name, labels in [
@@ -55,8 +55,7 @@ def workbook(result):
         for j, label in enumerate(labels, 1):
             sheet.column_dimensions[get_column_letter(j)].width = max(20, len(label)+3)
 
-    def source(i):
-        o = result.observations[i]
+    def source(o):
         return [Decimal(o[k])/100 if k == "amount_paise" else o[k] for k in FIELDS]
 
     linked = set()
@@ -64,17 +63,23 @@ def workbook(result):
         original = [Decimal(v) if c in MONEY and v else v or None for c, v in row.items()]
         status = result.status(k)
         options = result.choices.get(k, {})
-        proof, extra = None, []
+        proof, extra, differences, count = None, [], [], 0
         if k in result.links:
             i, _, proof = result.links[k]
             linked.add(i)
-            extra = [result.observations[i][field] for field in LEDGER_FIELDS]
+            combined = result.combined(i)
+            count = len(result.sources[i])
+            differences = result.differences(i)
+            extra = [combined[field] for field in LEDGER_FIELDS]
             options = {i: proof}
         elif not options:
             append(book["Unmatched SBI Transactions"], original, columns)
-        append(book.worksheets[0], original + [status, proof, bool(options and not extra)] + extra, headers)
+        append(book.worksheets[0], original + [
+            status, proof, bool((options and not extra) or differences), result.categories.get(k),
+            count, ", ".join(differences) or None] + extra, headers)
         for i, evidence in options.items():
-            append(book[status + " Matches"], [k, status, evidence] + source(i), [""]*3 + LABELS)
+            for observation in result.sources[i]:
+                append(book[status + " Matches"], [k, status, evidence] + source(observation), [""]*3 + LABELS)
     summary = book["Reconciliation Summary"]
     summary.append(["SBI transactions", len(result.bank)])
     summary.append(["Enriched SBI transactions", len(linked)])
@@ -99,7 +104,7 @@ def workbook(result):
     validation.append(["SBI rows preserved", len(rows)])
     if len(linked) != len(result.links):
         raise ValueError("A UPI observation was reused.")
-    validation.append(["Unique linked observations", len(linked)])
+    validation.append(["Unique linked observations", sum(len(result.sources[i]) for i in linked)])
     for sheet in book:
         sheet.auto_filter.ref = sheet.dimensions
     output = BytesIO()

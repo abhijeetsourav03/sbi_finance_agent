@@ -15,6 +15,8 @@ COLUMNS = {
     "credit": ("Credit", "Rupees entering the SBI account. A credit can also be a refund."),
     "balance": ("Balance", "SBI balance after this movement, even when other rows are hidden."),
     "direction": ("Direction", "Debit or credit, determined by the SBI entry."),
+    "category": ("Your category", "Your saved label for this SBI movement. Blank means awaiting review."),
+    "differences": ("Source differences", "Linked records disagree on these fields. Inspect the individual sources."),
     "match": ("Match", "Exact uses a unique reference. Confirmed means you approved the link. "
               "Probable has one candidate. Ambiguous has competing links. Unmatched has no available link."),
     "provider": ("UPI app", "App that supplied the linked record. Blank until a link is exact or confirmed."),
@@ -47,10 +49,12 @@ MONEY = {"debit", "credit", "balance"}
 def ledger_rows(result):
     rows = []
     for key, bank in result.bank.items():
-        linked = result.observations[result.links[key][0]] if key in result.links else {}
+        i = result.links[key][0] if key in result.links else None
+        linked = result.combined(i) if i else {}
         debit, credit = money(bank["debit"]), money(bank["credit"])
         rows.append(dict(transaction_id=key, date=day(bank["date"]), details=bank["details"],
-                         reference=bank["reference"], match=result.status(key),
+                         reference=bank["reference"], match=result.status(key), category=result.categories.get(key),
+                         differences=", ".join(result.differences(i)) if i else "",
                          debit=debit or None, credit=credit or None, balance=money(bank["balance"]),
                          direction="Debit" if debit else "Credit",
                          **{field: linked.get(field) for field in LEDGER_FIELDS}))
