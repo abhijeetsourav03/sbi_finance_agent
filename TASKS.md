@@ -76,3 +76,7 @@ Prioritized Paytm Transaction Details in the review tables and groups. Added man
 ## Human interpretation during category review
 
 Supersedes the special refund matching path. Removed purpose-specific refund inference and added general evidence inspection with full SBI records, individual UPI source rows, overlap reasons and discrepancies. Contextual rows never create ledger links or suggestions.
+
+## SBI narration visibility
+
+Added filterable SBI narration columns, abbreviated code explanations, source inspection and enriched and unmatched worksheet exports. Reviewed the real master in memory. Synthetic tests cover leading zeros, wrapped text, unknown codes and preservation of original fields.

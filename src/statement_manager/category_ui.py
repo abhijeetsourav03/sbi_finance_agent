@@ -3,19 +3,22 @@ from hashlib import sha256
 
 import streamlit as st
 
+from . import sbi_details
 from .categories import assign, assign_split, category_parts, groups, paytm_details, split_amounts
-from .context import bank_values, context_for, folder_cells
+from .context import bank_values, context_for, folder_cells, review_sources
 from .enrichment import day, money, rupees
 
 
 def descriptions(result, link, obs):
     details = paytm_details(result, link[0]) if link else []
     return {"Transaction Details": " | ".join(details) or obs.get("narration") or "",
-            "Payment notes": obs.get("notes") or ""}
+            "UPI reference": obs.get("upi_reference") or "", "UPI notes": obs.get("notes") or ""}
 
 
 def payment_label(row):
     text = " ".join((row["Transaction Details"] or "No UPI details").split())
+    if row["UPI evidence"].startswith("Unconfirmed"):
+        text = "Unconfirmed / " + text
     if len(text) > 65:
         text = text[:62] + "..."
     return f'{row["Date"]} / {row["Amount"]} / {text} / SBI ID {row["SBI ID"]}'
@@ -28,7 +31,11 @@ def show_evidence(archive, result, records, account, rows, token):
                            format_func=lambda k: payment_label(rows[k]),
                            help="Inspecting one payment leaves the category selection unchanged.")
     record = rows[key]
-    for field in ("Transaction Details", "Payment notes"):
+    if record["UPI evidence"].startswith("Unconfirmed"):
+        st.warning(f"{record['UPI evidence']}. Date, amount and direction agree. "
+                   "Check the references and source records below before categorizing. "
+                   "These details are excluded from the ledger.")
+    for field in ("Transaction Details", "UPI reference", "UPI notes"):
         if record[field]:
             st.caption(field)
             st.text(record[field], width="stretch")
@@ -36,6 +43,10 @@ def show_evidence(archive, result, records, account, rows, token):
         bank = result.bank[key]
         st.text(f"SBI ID {key} / {result.status(key)}")
         st.text(bank["details"], width="stretch")
+        parsed = sbi_details.parse(bank["details"])
+        fields = [{"SBI field": sbi_details.COLUMNS[k][0], "Value": v} for k, v in parsed.items() if v]
+        if fields:
+            st.dataframe(fields, hide_index=True, alt="Fields read from the SBI narration")
         st.json(bank_values(bank), expanded=False)
         other, payments = context_for(result, key, records, account)
         st.caption("Other rows may share a reference or the same date and amount. "
@@ -48,6 +59,10 @@ def show_evidence(archive, result, records, account, rows, token):
             choice = st.selectbox("Inspect UPI source record", range(len(payments)), format_func=label,
                                   key=f"source-{token}-{key}")
             payment = payments[choice]
+            st.text(f"{payment['Relation']} / {payment['provider']} / {payment['transaction_date']} / "
+                    f"{payment['Direction']} / {payment['Amount']}")
+            for field in ("Transaction Details", "UPI reference", "UPI notes", "Checks"):
+                st.text(f"{field}: {payment[field] or 'Unavailable'}", width="stretch")
             st.json(payment, expanded=False)
             cells = archive.source_cells(payment["observation_id"])
             if cells is None and st.button("Read original folder row", key="raw-"+payment["observation_id"]):
@@ -169,14 +184,26 @@ def review_categories(archive, result, labels, scope, records, account):
 
     group = st.selectbox("Similar transactions", list(choices), format_func=describe)
     ids = choices[group]
+    context = review_sources(result, ids, records, account)
     summary, amounts = [], {}
     for k in ids:
         row = result.bank[k]
         amounts[k] = money(row["debit"]) or money(row["credit"])
         link = result.links.get(k)
         obs = result.combined(link[0]) if link else {}
+        options = context.get(k, [])
+        evidence = result.status(k) if link else "No linked UPI record"
+        display_source = obs
+        if len(options) == 1:
+            display_source = options[0]
+            evidence = f"Unconfirmed / {display_source['provider']}"
+        elif options:
+            evidence = f"Unconfirmed / {len(options)} records to inspect"
+        parsed = sbi_details.parse(row["details"])
         summary.append({"Date": day(row["date"]), "Amount": rupees(amounts[k]),
-                        **descriptions(result, link, obs), "SBI ID": k,
+                        "UPI evidence": evidence, **descriptions(result, link, display_source),
+                        "SBI narration reference": parsed["sbi_number"], "SBI party text": parsed["sbi_party"],
+                        "SBI remarks": parsed["sbi_remarks"], "SBI ID": k,
                         "Suggestion": result.suggestions.get(k), "Reason": result.reasons.get(k),
                         "Provider tag": obs.get("provider_tag"), "Your category": result.categories.get(k),
                         "Match": result.status(k), "Merchant": obs.get("merchant"),
@@ -184,7 +211,9 @@ def review_categories(archive, result, labels, scope, records, account):
                         "App": obs.get("provider")})
     dates = [r["Date"] for r in summary]
     st.text(f"{len(ids)} transactions / {rupees(sum(amounts.values()))} / {min(dates)} to {max(dates)}")
-    st.dataframe(summary, hide_index=True, alt="SBI movements and linked details for this group")
+    if context:
+        st.caption("Unconfirmed UPI details are for review only. Multiple possibilities are shown separately in Transaction evidence.")
+    st.dataframe(summary, hide_index=True, alt="SBI movements with linked or explicitly unconfirmed UPI details")
     token = sha256(repr((scope, group, ids, [result.categories.get(k) for k in ids])).encode()).hexdigest()
     by_id = {r["SBI ID"]: r for r in summary}
     show_evidence(archive, result, records, account, by_id, token)

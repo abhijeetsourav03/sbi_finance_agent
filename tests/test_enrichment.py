@@ -548,6 +548,8 @@ def test_context_does_not_convert_coincidences_into_links():
     assert [o["Relation"] for o in evidence] == ["Context only", "Context only"]
     assert "Different direction" in evidence[0]["Checks"]
     assert "Different reference" in evidence[1]["Checks"]
+    from src.statement_manager.context import review_sources
+    assert review_sources(result, bank, records, "1234") == {"1": [credit]}
     assert evidence[1]["Transaction Details"] == credit["narration"]
     headers, _, saved = excel_tables(workbook(result))["Enriched Transactions"]
     assert not saved[headers.index("UPI description")]
@@ -570,3 +572,81 @@ def test_review_context_distinguishes_candidates_from_links():
         result = reconcile(bank, items, approved)
         _, evidence = context_for(result, "0", items)
         assert evidence[0]["Relation"] == expected
+
+
+def test_unlinked_description_reference_notes_in_group(tmp_path, monkeypatch):
+    from src.statement_manager.providers import PAYTM
+    root = tmp_path / "statement_manager"
+    store = Archive(root, "local")
+    monkeypatch.setenv("STATEMENT_ROOT", str(root))
+    monkeypatch.setenv("STATEMENT_OWNER", "local")
+    (tmp_path / "processed").mkdir()
+    bank = load_workbook(BytesIO(sample()))
+    bank.active["C2"] = "UPI/REF/000123456789/CR"
+    bank.active["E2"] = None
+    bank.active["F2"] = "10.09"
+    bank.save(tmp_path / "processed/sbi_master_transactions.xlsx")
+    book = Workbook()
+    book.active.append(PAYTM)
+    book.active.append(["01/01/2025", "10:00", "Refund from Sample Shop", "", "",
+                        "+10.09", "000999999999", "", "Sample note", "Tag", ""])
+    book.save(root / "upi/paytm/example.xlsx")
+    app = AppTest.from_file("../statement_manager.py", default_timeout=15).run()
+    app.radio(key="workspace").set_value("SBI enrichment").run()
+    app.multiselect[0].select(next(iter(sources(store, [])))).run()
+    app.checkbox[0].check().run()
+    app.button[0].click().run()
+    app.toggle[0].set_value(True).run()
+    assert not app.exception and not app.error
+    frame = next(f.value for f in app.dataframe if "UPI evidence" in f.value.columns)
+    row = frame.iloc[0]
+    assert row["UPI evidence"] == "Unconfirmed / Paytm" and row["Match"] == "Unmatched"
+    assert row["Transaction Details"] == "Refund from Sample Shop"
+    assert row["UPI reference"] == "000999999999" and row["UPI notes"] == "Sample note"
+    assert not any(b.label == "Approve suggested category" for b in app.button)
+
+
+def test_multiple_context_sources_exclude_linked_and_opposite_direction():
+    from src.statement_manager.context import review_sources
+    bank = master(sample(2))
+    bank["1"]["details"] = "UPI/DR/000123456787"
+    items = [observation(), observation("b", upi_reference="999999999999"),
+             observation("c", upi_reference="888888888888"), observation("d", direction="credit")]
+    assert review_sources(reconcile(bank, items), bank, items) == {"1": items[1:3]}
+
+
+def test_sbi_narration_fields_in_ledger_and_export():
+    from src.statement_manager.ledger_ui import ledger_rows, filtered
+    bank = master(sample(2))
+    bank["0"]["details"] = ("WDL TFR  UPI/DR/000123456789/Test/airp/store1/ABC\n"
+                            " 0   0012345678901 AT 00123 SAMPLE BRANCH")
+    bank["1"].update(details="DEP TFR UPI/REF/000123456789/CR 001234567\n 8902 AT 00123 SAMPLE BRANCH",
+                     debit="", credit="5.00")
+    result = reconcile(bank, [])
+    first, second = ledger_rows(result)
+    assert first["sbi_institution"] == "Airtel Payments Bank"
+    assert first["sbi_party"] == "Test" and first["sbi_address"] == "store1"
+    assert first["sbi_remarks"] == "ABC0" and first["sbi_operation_meaning"] == "Debit"
+    assert first["sbi_branch_code"] == "00123" and first["sbi_branch"] == "SAMPLE BRANCH"
+    assert second["sbi_identifier"] == "0012345678902"
+    assert second["sbi_operation"] == "REF/CR" and second["sbi_party"] is None
+    assert len(filtered([first, second], {"sbi_number":{"000123456789"}})) == 2
+    sheets = excel_tables(workbook(result))
+    for sheet in ("Enriched Transactions", "Unmatched SBI Transactions"):
+        headers, a, b = sheets[sheet]
+        assert a[headers.index("SBI narration reference")] == "000123456789"
+        assert b[headers.index("SBI branch code")] == "00123"
+        assert a[headers.index("details")] == bank["0"]["details"]
+    assert not result.links and not result.categories
+
+
+def test_sbi_narration_uncertainty_and_other_channels():
+    from src.statement_manager.sbi_details import parse
+    unknown = parse("CEMTEX DEP UPI/DRC/12 345/Other")
+    assert unknown["sbi_operation_meaning"] == "Unverified" and not unknown["sbi_number"]
+    assert "Other" in unknown["sbi_unparsed"]
+    assert parse("WDL TFR UPI/DR/123456789012/Shop/ZZZZ/id")["sbi_institution"] is None
+    assert parse("DEP TFR NEFT*SBIN0000123*000012345678*Sample")["sbi_ifsc"] == "SBIN0000123"
+    assert parse("DEP TFR IMPS/000123456789/0001")["sbi_number"] == "000123456789"
+    assert parse("ATM WDL ATM CASH")["sbi_channel"] == "ATM"
+    assert parse("misc 123456789012")["sbi_number"] is None

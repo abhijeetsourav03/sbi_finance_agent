@@ -57,6 +57,8 @@ If the same payment appears in multiple apps, expand **Inspect combined sources*
 
 Under **Review transaction groups**, choose **Inspect transaction evidence** for a group with multiple payments. For a single payment, its evidence is already selected. Open **Transaction evidence** to see the original SBI narration and complete bank row. The panel opens automatically for unlinked rows.
 
+In the group table check **UPI evidence** before relying on **Transaction Details**, **UPI reference** and **UPI notes**. An unmatched SBI payment can show a single unlinked UPI record with the same date, amount and direction. It is labelled **Unconfirmed**. If several records qualify, inspect them individually under **Transaction evidence**. Unconfirmed information does not populate the ledger, suggestions or workbook.
+
 Read the **Relation** and **Checks** columns. Exact and Confirmed rows supply linked details. Unconfirmed candidates need separate match review. **Context only** rows share a reference or the same date and amount, possibly with different directions, references or statuses. This can include a payment already linked to another movement. Other SBI entries with these overlaps appear separately. Use these records to decide for yourself. They do not change the match, category or totals.
 
 Choose **Inspect UPI source record** for the individual normalized fields, source file, sheet and row. Expand the original cells for imported payments. For a folder comparison use **Read original folder row** while the unchanged file is available. Only records in the current comparison are inspected. A missing source may require checking the original export.
@@ -103,3 +105,21 @@ Changes after a download require building and downloading another copy. When fin
 - **data/adaptive_demo** is for developer experiments with made-up payments. You do not need to open it or select anything from it.
 
 For a backup, close the app and copy the master, the whole statement_manager folder, original folder-only exports and saved reports to a private location. Keep financial workbooks and backups off shared drives. [Technical storage details](PHASE_2_1.md#storage-and-recovery)
+
+### Reading SBI abbreviations
+
+After **Compare transactions**, open **Inspect SBI ledger and linked evidence**. Add **SBI narration reference** under **Filter columns** to see entries carrying the same reference. The original **SBI reference** field can be empty even when a number appears in the narration. Compare dates, amounts and directions before interpreting any relationship. The payment app can show a different number.
+
+Use **Column guide** for meanings. The category group shows SBI party text, narration reference and remarks. **Transaction evidence** shows the remaining parsed fields alongside the original. Rebuild and download the workbook to include the new columns. Existing reports stay unchanged.
+
+| Code | How to read it |
+|---|---|
+| WDL TFR / DEP TFR | Withdrawal by transfer / deposit by transfer |
+| DR / CR | Debit / credit |
+| UPI | Unified Payments Interface |
+| NEFT / IMPS | National Electronic Funds Transfer / Immediate Payment Service |
+| ATM WDL | Automated teller machine withdrawal |
+| REF/CR | Credit carrying REF. Verify the purpose independently. |
+| DRC / CEMTEX | Exact SBI meaning unverified. Retain the source wording. |
+
+SBI can shorten names, addresses and remarks. Treat them as clues. The branch printed after AT does not establish where you made a purchase.

@@ -76,3 +76,7 @@ After comparison, suggest_categories evaluates each unapproved movement using li
 Paytm Transaction Details takes precedence over the SBI payee for review grouping when the payment is linked. Normalize whitespace and case for grouping, retain the original description for display and keep directions separate. The comparison tables omit the SBI description column. The workbook preserves all original SBI fields.
 
 The category screen uses context.py to compare one selected SBI movement against other bank rows and the current account-filtered normalized UPI inputs. Evidence includes linked and candidate observations, plus contextual records sharing a 12-digit reference or date and amount, including opposing directions. The evidence view is separate from reconciliation and automatic suggestions. No purpose is inferred from bank codes. Distinct reference-bearing movements without a usable identity stay separate. Original imported fields resolve through the owner database. Folder lookup requires a matching source digest.
+
+## SBI narration inspection
+
+sbi_details.py parses the local SBI master narration into display-only fields. The ledger, review evidence and workbook use the same parser and definitions. Unknown bank codes remain visible, with no invented expansion. Original bank details stay in the workbook. Parsed fields do not affect transaction identity, reconciliation, categories or financial calculations.

@@ -6,6 +6,7 @@ import streamlit as st
 from .categories import category_parts
 from .enrichment import day, money, rupees
 from .report import LEDGER_FIELDS
+from . import sbi_details
 
 
 # Display order and help are shared by the grid, column guide and filters.
@@ -17,6 +18,7 @@ COLUMNS = {
     "credit": ("Credit", "Rupees entering the SBI account. A credit can also be a refund."),
     "balance": ("Balance", "SBI balance after this movement, even when other rows are hidden."),
     "direction": ("Direction", "Debit or credit, determined by the SBI entry."),
+    **sbi_details.COLUMNS,
     "suggestion": ("Suggested category", "Provisional until you approve or replace it."),
     "reason": ("Category evidence", "Source of a suggestion or reason for manual review."),
     "category": ("Your category", "Your saved label for this SBI movement. Blank means awaiting review."),
@@ -65,6 +67,7 @@ def ledger_rows(result):
                          differences=", ".join(result.differences(i)) if i else "",
                          debit=debit or None, credit=credit or None, balance=money(bank["balance"]),
                          direction="Debit" if debit else "Credit",
+                         **sbi_details.parse(bank["details"]),
                          **{field: linked.get(field) for field in LEDGER_FIELDS}))
     return rows
 
@@ -115,6 +118,8 @@ def render_ledger(result, scope):
                               **control("search"))
     with guide.popover("Column guide", width="stretch"):
         st.caption("Blank fields have no linked value. Hover over a column header for its definition.")
+        for code, name in sbi_details.CHANNELS.items():
+            st.text(f"{code} - {name}")
         for label, explanation in COLUMNS.values():
             st.markdown(f"**{label}**  \n{explanation}")
     reset.button("Clear filters", key="reset-" + scope, on_click=clear_filters, args=(prefix,), width="stretch")

@@ -1,4 +1,5 @@
 """Read-only evidence for human review. Never produces matches or labels."""
+from collections import defaultdict
 from hashlib import sha256
 
 from .formats import read_tables
@@ -10,6 +11,32 @@ from .enrichment import account_suffix, day, hold, identifiers, money, refs, rup
 def bank_values(row):
     return {name: rupees(money(value)) if name in ("debit", "credit", "balance") and value else value
             for name, value in row.items()}
+
+
+def selected_records(records, account):
+    for obs in records:
+        suffix = account_suffix(obs["payment_method"] or "")
+        if not (account and suffix and suffix != account):
+            yield obs
+
+
+def review_sources(result, keys, records, account=""):
+    """Surface same-day, same-amount, same-direction records for inspection only."""
+    used = {o["observation_id"] for i, _, _ in result.links.values() for o in result.sources[i]}
+    index = defaultdict(list)
+    for o in selected_records(records, account):
+        if o["observation_id"] not in used:
+            index[o["transaction_date"], o["amount_paise"], o["direction"]].append(o)
+    context = {}
+    for k in keys:
+        if k in result.links:
+            continue
+        row = result.bank[k]
+        debit = money(row["debit"])
+        signature = day(row["date"]), debit or money(row["credit"]), "debit" if debit else "credit"
+        if signature in index:
+            context[k] = index[signature]
+    return context
 
 
 def context_for(result, key, records, account=""):
@@ -38,10 +65,7 @@ def context_for(result, key, records, account=""):
         if why:
             bank_rows.append({"Shown because": ", ".join(why), **bank_values(other),
                               "Your category": result.categories.get(k)})
-    for obs in records:
-        suffix = account_suffix(obs["payment_method"] or "")
-        if account and suffix and account != suffix:
-            continue
+    for obs in selected_records(records, account):
         i = obs["observation_id"]
         other_refs = identifiers(obs)
         why = overlap(obs["transaction_date"], obs["amount_paise"], other_refs)
@@ -64,9 +88,10 @@ def context_for(result, key, records, account=""):
         if reason := hold(obs):
             differences.append(reason)
         payments.append({"Relation": relation, "Transaction Details": obs["narration"],
+                         "UPI reference": obs.get("upi_reference"), "UPI notes": obs.get("notes"),
                          "Amount": rupees(obs["amount_paise"]), "Direction": obs["direction"],
                          "Shown because": ", ".join(why), "Checks": ", ".join(differences),
-                         **{k: v for k, v in obs.items() if k not in ("amount_paise", "direction", "narration")}})
+                         **{k: v for k, v in obs.items() if k not in ("amount_paise", "direction", "narration", "upi_reference", "notes")}})
     return bank_rows, payments
 
 

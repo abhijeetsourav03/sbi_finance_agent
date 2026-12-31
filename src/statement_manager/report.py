@@ -6,6 +6,7 @@ from openpyxl import Workbook
 from openpyxl.cell import Cell
 from openpyxl.utils import get_column_letter
 
+from . import sbi_details
 from .categories import category_parts
 from .enrichment import money
 from .formats import excel_tables
@@ -39,7 +40,8 @@ def workbook(result):
     book.remove(book.active)
     columns = list(next(iter(result.bank.values())))
     extra_fields = [field for field in LEDGER_FIELDS if field != "narration"]
-    headers = columns + ["UPI description", "Match", "Evidence", "Review required",
+    sbi_labels = [label for label, _ in sbi_details.COLUMNS.values()]
+    headers = columns + ["UPI description", *sbi_labels, "Match", "Evidence", "Review required",
                          "Suggested category", "Category evidence", "Your category", "Main category",
                          "Subcategory", "UPI source count", "Source differences"] + ["UPI " + k for k in extra_fields]
     if len(set(headers)) != len(headers):
@@ -49,7 +51,7 @@ def workbook(result):
         ("Exact Matches", ["transaction_id", "Match", "Evidence"] + LABELS),
         ("Probable Matches", ["transaction_id", "Match", "Evidence"] + LABELS),
         ("Ambiguous Matches", ["transaction_id", "Match", "Evidence"] + LABELS),
-        ("Unmatched SBI Transactions", columns),
+        ("Unmatched SBI Transactions", columns + sbi_labels),
         ("Reconciliation Summary", ["Measure", "Value"]),
         ("Validation Report", ["Check", "Result"]),
         ("Confirmed Matches", ["transaction_id", "Match", "Evidence"] + LABELS),
@@ -66,6 +68,8 @@ def workbook(result):
     linked = set()
     for k, row in result.bank.items():
         original = [Decimal(v) if c in MONEY and v else v or None for c, v in row.items()]
+        parsed = sbi_details.parse(row["details"])
+        parts = [parsed[key] for key in sbi_details.COLUMNS]
         status = result.status(k)
         options = result.choices.get(k, {})
         proof, extra, differences, count = None, [], [], 0
@@ -80,9 +84,9 @@ def workbook(result):
             extra = [combined[field] for field in extra_fields]
             options = {i: proof}
         elif not options:
-            append(book["Unmatched SBI Transactions"], original, columns)
+            append(book["Unmatched SBI Transactions"], original + parts, columns + sbi_labels)
         append(book.worksheets[0], original + [
-            description, status, proof, bool((options and not extra) or differences),
+            description, *parts, status, proof, bool((options and not extra) or differences),
             result.suggestions.get(k), result.reasons.get(k), result.categories.get(k),
             *category_parts(result.categories.get(k)), count, ", ".join(differences) or None] + extra, headers)
         for i, evidence in options.items():
