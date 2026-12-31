@@ -142,6 +142,8 @@ class Result:
     categories: dict = field(default_factory=dict)
     suggestions: dict = field(default_factory=dict)
     reasons: dict = field(default_factory=dict)
+    match_reasons: dict = field(default_factory=dict)
+    match_checks: dict = field(default_factory=dict)
 
     def combined(self, i):
         rows = self.sources[i]
@@ -240,13 +242,15 @@ def reconcile(bank, records, approved=None, account=""):
     sources, representative = {}, {}
     clusters = defaultdict(list)
     by_day = defaultdict(lambda: defaultdict(list))
+    excluded = defaultdict(Counter)
+    dates, amounts = Counter(), Counter()
     for i, o in observations.items():
-        suffix = account_suffix(o["payment_method"] or "")
-        if account and suffix and suffix != account:
-            continue
-        if hold(o):
-            continue
         key = (o["transaction_date"], o["amount_paise"], o["direction"])
+        suffix = account_suffix(o["payment_method"] or "")
+        reason = "Different account" if account and suffix and suffix != account else hold(o)
+        if reason:
+            excluded[key][reason] += 1
+            continue
         # Without a shared network reference even identical amounts remain independent.
         ids = identifiers(o)
         ref = next(iter(ids)) if len(ids) == 1 else None
@@ -266,13 +270,18 @@ def reconcile(bank, records, approved=None, account=""):
                 rows.setdefault(origin, o)
             sources[i] = list(rows.values())
             by_day[key[0]][key[1:]].append(i)
+            dates[key[0]] += 1
+            amounts[key[:2]] += 1
 
+    reasons, checks = {}, defaultdict(list)
     buckets = defaultdict(dict)
     for k, row in bank.items():
         text = (row["details"] + " " + row["reference"]).lower()
         if re.search(r"upi[ -]?lite|wallet", text):
+            reasons[k] = "SBI shows a wallet or UPI Lite movement"
             continue
         if "upi" not in text and not refs(row["reference"]) and not re.search(r"\b(?:utr|rrn)[\s:/-]+\d{12}\b", text):
+            reasons[k] = "No UPI marker or recognized payment reference in SBI"
             continue
         debit = (row["debit"] or 0)
         key = day(row["date"]), debit or row["credit"], "debit" if debit else "credit"
@@ -284,22 +293,65 @@ def reconcile(bank, records, approved=None, account=""):
         # A bank-derived direction is valid only for its original SBI row.
         options = {i: next((o["direction_from_sbi"] for o in sources[i] if o.get("direction_from_sbi")), None)
                    for i in by_day[date][amount, direction]}
+        competition = (f"{len(rows)} SBI row{'s' if len(rows) != 1 else ''} / "
+                       f"{len(options)} payment{'s' if len(options) != 1 else ''}")
+        rejected = excluded.get((date, amount, direction))
+        for k in rows:
+            for criterion, value, count in (("Date", date, dates[date]),
+                                            ("Amount", rupees(amount), amounts[date, amount]),
+                                            ("Direction", direction.title(), len(options))):
+                checks[k].append((criterion, value, f"{count} eligible payment{'s' if count != 1 else ''}"))
+                if not count:
+                    break
+            if rejected:
+                checks[k].append(("Excluded", "Same date, amount and direction",
+                                  ", ".join(f"{why} ({n})" for why, n in rejected.items())))
+            if not records:
+                reasons[k] = "No UPI records in this comparison"
+            elif not options and rejected:
+                reasons[k] = "Excluded payment(s) - " + ", ".join(rejected)
+            elif not dates[date]:
+                reasons[k] = "No eligible UPI payment on this date"
+            elif not amounts[date, amount]:
+                reasons[k] = "Same date, no matching amount"
+            elif not options:
+                reasons[k] = "Same date and amount, opposite direction"
+            else:
+                checks[k].append(("Competition", "Before confirmations", competition))
         for k in list(rows):
             if k in decisions:
                 i = representative.get(decisions[k], decisions[k])
                 if i not in options or options[i] not in (None, k):
                     raise ValueError("Decision no longer valid. Recheck the selected sources.")
+                checks[k].append(("Decision", "User confirmation", "Saved selection"))
                 links[k] = (i, "Confirmed", BASE + ", manually confirmed")
                 del options[i], rows[k], decisions[k]
-        while rows and options:
+        while rows:
             options = {i: owner for i, owner in options.items() if owner is None or owner in rows}
             if not options:
+                for k in rows:
+                    reasons.setdefault(k, "Payment already linked or reserved for another SBI row")
                 break
             if len(rows) == len(options) == 1:
+                checks[next(iter(rows))].append(("Decision", "Only one pair left", "No further tie-break needed"))
                 links[next(iter(rows))] = (next(iter(options)), "Exact", BASE + ", unique remaining pair")
                 break
             pairs, evidence = break_ties(bank, rows, options, sources)
+            winners = dict(pairs)
+            for k in rows:
+                winner = winners.get(k)
+                if winner is not None:
+                    detail = evidence[k][winner].removeprefix(BASE + ", ")
+                    checks[k].append(("Tie resolved", "Matching fields", detail))
+                elif pairs:
+                    checks[k].append(("Tie", "Another SBI row won", "Recheck remaining payments"))
+                else:
+                    checks[k].append(("Tie unresolved", "Reference and payment details",
+                                      "No unique pairing"))
             if not pairs:
+                for k, ids in evidence.items():
+                    reasons[k] = ("Tie unresolved after reference and payment details" if ids
+                                  else "Payment reserved for another SBI row")
                 choices.update(evidence)
                 break
             for k, i in pairs:
@@ -308,10 +360,15 @@ def reconcile(bank, records, approved=None, account=""):
     if decisions:
         raise ValueError("Decision no longer valid. Recheck the selected sources.")
     for k, (i, status, proof) in links.items():
+        reasons[k] = proof
         if any(o.get("direction_from_sbi") for o in sources[i]):
+            checks[k].append(("Unsigned self-transfer", "Direction supplied by SBI",
+                              "Unique date, amount and reference"))
+            reasons[k] += ". SBI supplied direction by reference"
             links[k] = (i, status, proof + ", unsigned self-transfer direction from SBI by shared reference")
     used = {v[0] for v in links.values()}
     # Downstream review and categorization can only see evidence for an SBI row.
     relevant = used | {i for ids in choices.values() for i in ids}
     evidence = {i: o for i, o in observations.items() if i in relevant}
-    return Result(bank, evidence, links, choices, {i: sources[i] for i in relevant})
+    return Result(bank, evidence, links, choices, {i: sources[i] for i in relevant},
+                  match_reasons=reasons, match_checks=dict(checks))

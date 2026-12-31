@@ -81,6 +81,10 @@ def context_for(result, key, records, account=""):
         else:
             continue
         differences = []
+        if obs["transaction_date"] != date:
+            differences.append("Different date")
+        if obs["amount_paise"] != amount:
+            differences.append("Different amount")
         if obs["direction"] != direction:
             differences.append("Different direction")
         if numbers and other_refs and not numbers & other_refs:

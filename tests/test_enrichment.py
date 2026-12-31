@@ -610,6 +610,11 @@ def test_paytm_credit_in_group(tmp_path, monkeypatch, text, amount, reference):
     frame = next(f.value for f in app.dataframe if "UPI evidence" in f.value.columns)
     row = frame.iloc[0]
     assert row["UPI evidence"] == row["Match"] == "Exact"
+    assert "unique remaining pair" in row["Match reason"]
+    checks = next(f.value for f in app.dataframe if "Criterion" in f.value.columns)
+    assert list(checks["Criterion"])[:3] == ["Date", "Amount", "Direction"]
+    if text.startswith("Transferred"):
+        assert "Unsigned self-transfer" in list(checks["Criterion"])
     assert row["Transaction Details"] == text
     assert row["UPI reference"] == reference and row["UPI notes"] == "Sample note"
 
@@ -795,3 +800,34 @@ def test_master_builder_uses_integer_paise_until_export(tmp_path, monkeypatch):
     assert next(iter(bank.values()))["debit"] == 6401
     with pytest.raises(ValueError, match="Fractional paise"):
         builder.build_master([dict(statement, records=[dict(row, debit="64.011")])])
+
+@pytest.mark.parametrize("change,reason", [
+    (dict(transaction_date="2025-01-02"), "on this date"),
+    (dict(amount_paise=1008), "no matching amount"),
+    (dict(direction="credit"), "opposite direction"),
+    (dict(payment_method="SBI xxxx2222"), "Different account"),
+    (dict(status="failed"), "Check status"),
+])
+def test_match_explanations_for_missing_payment(change, reason):
+    result = reconcile(master(sample()), [observation(**change)], account="1111")
+    assert result.status("0") == "Unmatched"
+    assert reason in result.match_reasons["0"]
+    assert not result.observations
+
+
+def test_match_explanations_for_ties_and_exclusions():
+    bank = master(sample(2))
+    items = [observation()]
+    tied = reconcile(bank, items)
+    assert "Tie unresolved" in tied.match_reasons["0"]
+    assert tied.match_checks["0"][3][-1] == "2 SBI rows / 1 payment"
+    manual = reconcile(bank, items, {"1": "a"})
+    assert "manually confirmed" in manual.match_reasons["1"]
+    assert "already linked" in manual.match_reasons["0"]
+    bank["1"]["details"] = "UPI/DR/999999999999"
+    resolved = reconcile(bank, items)
+    assert "UPI reference" in resolved.match_reasons["0"]
+    assert "already linked" in resolved.match_reasons["1"]
+    bank["1"]["details"] = "ATM withdrawal"
+    assert "No UPI marker" in reconcile(bank, items).match_reasons["1"]
+    assert "No UPI records" in reconcile(bank, []).match_reasons["0"]

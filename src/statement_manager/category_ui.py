@@ -31,6 +31,7 @@ def show_evidence(archive, result, records, account, rows, token):
                            format_func=lambda k: payment_label(rows[k]),
                            help="Inspecting one payment leaves the category selection unchanged.")
     record = rows[key]
+    st.text(f"{record['Match']} - {record['Match reason']}", width="stretch")
     if record["UPI evidence"].startswith("Unconfirmed"):
         st.warning(f"{record['UPI evidence']}. Date, amount and direction agree. "
                    "Check the references and source records below before categorizing. "
@@ -42,6 +43,11 @@ def show_evidence(archive, result, records, account, rows, token):
     with st.expander("Transaction evidence", expanded=key not in result.links):
         bank = result.bank[key]
         st.text(f"SBI ID {key} / {result.status(key)}")
+        if checks := result.match_checks.get(key):
+            st.caption("Matching checks in order. Each count includes only payments that passed earlier checks. "
+                       "Repeated observations of the same payment count once.")
+            st.dataframe([{"Criterion": name, "SBI / scope": value, "Result": outcome}
+                          for name, value, outcome in checks], hide_index=True, alt="SBI to UPI matching checks")
         st.text(bank["details"], width="stretch")
         parsed = sbi_details.parse(bank["details"])
         fields = [{"SBI field": sbi_details.COLUMNS[k][0], "Value": v} for k, v in parsed.items() if v]
@@ -201,19 +207,23 @@ def review_categories(archive, result, labels, scope, records, account):
             evidence = f"Unconfirmed / {len(options)} records to inspect"
         parsed = sbi_details.parse(row["details"])
         summary.append({"Date": day(row["date"]), "Amount": rupees(amounts[k]),
+                        "Match": result.status(k), "Match reason": result.match_reasons[k],
                         "UPI evidence": evidence, **descriptions(result, link, display_source),
                         "SBI narration reference": parsed["sbi_number"], "SBI party text": parsed["sbi_party"],
                         "SBI remarks": parsed["sbi_remarks"], "SBI ID": k,
                         "Suggestion": result.suggestions.get(k), "Reason": result.reasons.get(k),
                         "Provider tag": obs.get("provider_tag"), "Your category": result.categories.get(k),
-                        "Match": result.status(k), "Merchant": obs.get("merchant"),
+                        "Merchant": obs.get("merchant"),
                         "Counterparty": obs.get("counterparty"), "VPA": obs.get("vpa"),
                         "App": obs.get("provider")})
     dates = [r["Date"] for r in summary]
     st.text(f"{len(ids)} transactions / {rupees(sum(amounts.values()))} / {min(dates)} to {max(dates)}")
     if context:
         st.caption("Unconfirmed UPI details are for review only. Multiple possibilities are shown separately in Transaction evidence.")
-    st.dataframe(summary, hide_index=True, alt="SBI movements with linked or explicitly unconfirmed UPI details")
+    st.dataframe(summary, hide_index=True, column_config={
+        "Match reason": st.column_config.TextColumn(width="large", help="Why SBI and UPI were linked or kept separate."),
+        "Reason": "Category reason",
+    }, alt="SBI movements with matching reasons and UPI details")
     token = sha256(repr((scope, group, ids, [result.categories.get(k) for k in ids])).encode()).hexdigest()
     by_id = {r["SBI ID"]: r for r in summary}
     show_evidence(archive, result, records, account, by_id, token)
