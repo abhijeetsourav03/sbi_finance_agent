@@ -25,7 +25,7 @@ COLUMNS = {
     "main_category": ("Main category", "The broad category, such as Travel in Metro | Travel."),
     "subcategory": ("Subcategory", "The specific label, such as Metro in Metro | Travel."),
     "differences": ("Source differences", "Linked records disagree on these fields. Inspect the individual sources."),
-    "match": ("Match", "Exact uses a unique reference. Confirmed means you approved the link. "
+    "match": ("Match", "Exact matches date, amount and direction. References can differ. Confirmed means you approved the link. "
               "Probable has one candidate. Ambiguous has competing links. Unmatched has no available link."),
     "provider": ("UPI app", "App that supplied the linked record. Blank until a link is exact or confirmed."),
     "counterparty": ("Counterparty", "Person or organisation on the other side of the payment."),

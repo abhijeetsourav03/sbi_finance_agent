@@ -57,7 +57,7 @@ def test_exact_and_duplicate():
 
 @pytest.mark.parametrize("change", [
     dict(transaction_date="2025-01-02"), dict(amount_paise=1008), dict(direction="credit"),
-    dict(upi_reference="111111111111"), dict(status="failed"), dict(status="Pending"),
+    dict(status="failed"), dict(status="Pending"),
     dict(payment_method="UPI Lite"), dict(status="refunded"), dict(status="reversed")])
 def test_incompatible(change):
     result = reconcile(master(sample()), [observation(**change)])
@@ -73,7 +73,7 @@ def test_competing_and_manual():
     assert reconcile(bank, items, {"0": "a"}).counts == {"Confirmed": 1, "Unmatched": 1}
     with pytest.raises(ValueError):
         reconcile(bank, items, {"0": "a", "1": "a"})
-    assert reconcile(master(sample()), [observation(upi_reference=None)]).counts == {"Probable": 1}
+    assert reconcile(master(sample()), [observation(upi_reference=None)]).counts == {"Exact": 1}
 
 
 def test_invalid_master():
@@ -93,7 +93,7 @@ def test_workspace(tmp_path, monkeypatch):
     original = sample()
     path.write_bytes(original)
     file = root / "upi/phonepe/sample.csv"
-    file.write_text(",".join(PHONEPE)+"\n01/01/2025,09:00,Test,ABC,,debit,UPI,10.09\n")
+    file.write_text(",".join(PHONEPE)+"\n01/01/2025,09:00,Test,ABC,,debit,UPI,10.09\n01/01/2025,10:00,Other,XYZ,,debit,UPI,10.09\n")
     files = sources(archive, [])
     assert not sources(Archive(root, "other"), [])
     assert collect(archive, files)[0]["amount_paise"] == 1009
@@ -102,7 +102,7 @@ def test_workspace(tmp_path, monkeypatch):
     app.multiselect[0].select(next(iter(files))).run()
     app.checkbox[0].check().run()
     app.button[0].click().run()
-    assert not app.exception and not app.error and app.metric[3].value == "1"
+    assert not app.exception and not app.error and app.metric[4].value == "1"
     app.selectbox[1].select_index(0).run()
     app.button[1].click().run()
     assert app.metric[2].value == "1"
@@ -145,7 +145,7 @@ def test_decision_log(tmp_path):
 def test_unrelated_number_is_not_an_exact_reference():
     bank = master(sample())
     bank["0"]["details"] = "UPI payment to account 000123456789"
-    assert reconcile(bank, [observation()]).status("0") == "Probable"
+    assert reconcile(bank, [observation(), observation("b", upi_reference=None)]).status("0") == "Ambiguous"
 
 
 def test_same_day_amount_tie_broken_by_ref():
@@ -199,6 +199,12 @@ def test_extra_upi_data_cannot_change_sbi_report():
         observation("unknown", upi_reference=None),
     ])
     report = excel_tables(workbook(result))
+    # The same linked movement now has a reference tie-break recorded in Evidence.
+    for name in ("Enriched Transactions", "Exact Matches"):
+        col = report[name][0].index("Evidence")
+        assert report[name][1][col].endswith("UPI reference")
+        assert baseline[name][1][col].endswith("unique remaining pair")
+        baseline[name][1][col] = report[name][1][col]
     assert report == baseline
     assert set(result.observations) == {"a"}
     assert result.counts == {"Exact": 1, "Unmatched": 1}
@@ -505,7 +511,7 @@ def test_comparison_separates_possible_and_confirmed_descriptions():
     assert list(candidate)[0] == "UPI description" and "SBI description" not in candidate
     assert candidate["UPI description"] == obs["narration"]
     for approvals, expected in [({}, ""), ({"0": "a"}, obs["narration"])]:
-        result = reconcile(bank, [obs], approvals)
+        result = reconcile(bank, [obs, observation("b", upi_reference=None)], approvals)
         assert (ledger_rows(result)[0]["narration"] or "") == expected
         headers, row = excel_tables(workbook(result))["Enriched Transactions"]
         assert row[headers.index("UPI description")] == expected
@@ -535,7 +541,7 @@ def test_context_does_not_convert_coincidences_into_links():
     bank["1"].update(details="UPI/REF/000123456789/CR", debit="", credit="5.00", balance="94.91")
     payment = observation(provider="Paytm", narration="Paid to Sample Shop")
     credit = observation("b", provider="Paytm", direction="credit", amount_paise=500,
-                         narration="Refund from Sample Shop", upi_reference="123456789012")
+                         status="pending", narration="Refund from Sample Shop", upi_reference="123456789012")
     unrelated = observation("c", amount_paise=600, upi_reference="123456789013")
     excluded = observation("d", amount_paise=500, payment_method="SBI xxxx9999")
     records = [payment, credit, unrelated, excluded]
@@ -567,14 +573,14 @@ def test_distinct_references_do_not_imply_a_shared_purpose():
 def test_review_context_distinguishes_candidates_from_links():
     from src.statement_manager.context import context_for
     bank = master(sample())
-    items = [observation(upi_reference=None)]
+    items = [observation(upi_reference=None), observation("b", upi_reference=None)]
     for approved, expected in [({}, "Unconfirmed candidate"), ({"0":"a"}, "Confirmed")]:
         result = reconcile(bank, items, approved)
         _, evidence = context_for(result, "0", items)
         assert evidence[0]["Relation"] == expected
 
 
-def test_unlinked_description_reference_notes_in_group(tmp_path, monkeypatch):
+def test_unique_credit_with_different_reference_in_group(tmp_path, monkeypatch):
     from src.statement_manager.providers import PAYTM
     root = tmp_path / "statement_manager"
     store = Archive(root, "local")
@@ -600,10 +606,9 @@ def test_unlinked_description_reference_notes_in_group(tmp_path, monkeypatch):
     assert not app.exception and not app.error
     frame = next(f.value for f in app.dataframe if "UPI evidence" in f.value.columns)
     row = frame.iloc[0]
-    assert row["UPI evidence"] == "Unconfirmed / Paytm" and row["Match"] == "Unmatched"
+    assert row["UPI evidence"] == row["Match"] == "Exact"
     assert row["Transaction Details"] == "Refund from Sample Shop"
     assert row["UPI reference"] == "000999999999" and row["UPI notes"] == "Sample note"
-    assert not any(b.label == "Approve suggested category" for b in app.button)
 
 
 def test_multiple_context_sources_exclude_linked_and_opposite_direction():
@@ -650,3 +655,31 @@ def test_sbi_narration_uncertainty_and_other_channels():
     assert parse("DEP TFR IMPS/000123456789/0001")["sbi_number"] == "000123456789"
     assert parse("ATM WDL ATM CASH")["sbi_channel"] == "ATM"
     assert parse("misc 123456789012")["sbi_number"] is None
+
+
+def test_unique_pair_skips_tiebreakers(monkeypatch):
+    from src.statement_manager import enrichment
+    monkeypatch.setattr(enrichment, "break_ties", lambda *args: pytest.fail("Not a tie"))
+    result = reconcile(master(sample()), [observation(upi_reference="999999999999")])
+    assert result.links["0"] == ("a", "Exact", "Same date, amount and direction, unique remaining pair")
+
+
+def test_reverse_tie_reference_wins_over_merchant():
+    bank = master(sample(2))
+    bank["0"]["details"] = "UPI/DR/111111111111/Metro"
+    result = reconcile(bank, [observation(merchant="Metro")])
+    assert result.status("0") == "Unmatched"
+    assert result.links["1"][2].endswith("UPI reference")
+
+
+def test_tied_details_and_remaining_pair_are_order_independent():
+    bank = master(sample(2))
+    bank["0"]["details"] = "UPI/DR/Metro"
+    bank["1"]["details"] = "UPI/DR"
+    items = [observation(merchant="Metro", upi_reference=None), observation("b", upi_reference=None)]
+    for order in (items, items[::-1]):
+        result = reconcile(bank, order)
+        assert result.links["0"][0] == "a" and result.links["0"][2].endswith("merchant")
+        assert result.links["1"][0] == "b"
+    items[1]["merchant"] = "Metro"
+    assert reconcile(bank, items).counts == {"Ambiguous": 2}

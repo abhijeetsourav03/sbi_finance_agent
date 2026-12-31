@@ -44,7 +44,7 @@ If a file is rejected, check that you chose the right sheet and date format. Try
 
 | Match | What to do |
 |---|---|
-| Exact | The app linked a unique payment using strong reference evidence. Spot-check it. |
+| Exact | One eligible SBI row and one payment agree on date, amount and direction. References can differ. If either side has several candidates, the app checks references first, then payment details. Check **Transaction evidence** for differences. |
 | Probable or Ambiguous | Open **Review possible matches**. Compare the references and original statement. Choose **Verified observation** and **Confirm match** only when certain. Leave unresolved choices open. |
 | Confirmed | You approved the link. Use **Undo last confirmation** if necessary. |
 | Unmatched | The SBI payment remains in the report without added details. |

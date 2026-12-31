@@ -18,7 +18,7 @@ For the local workspace, discover provider files including nested export folders
 
 ## SBI enrichment and review
 
-Enrichment is explicitly initiated after intake. Preserve every SBI movement and never add observations to its totals. Require equal date, exact amount and direction before considering references. Only SBI rows can initiate match review. Ignore extra, duplicate, conflicting and non-final UPI records during enrichment. Preserve the originals at intake. Only linked details can inform categorization. Present money in rupees while retaining exact arithmetic.
+Enrichment is explicitly initiated after intake. Preserve every SBI movement and never add observations to its totals. Require equal date, exact amount and direction before considering references. Only SBI rows can initiate match review. Link a unique eligible pair even when references differ. Use reference and payment details only to resolve ties on either side. Leave unresolved ties for review. Ignore extra, duplicate and non-final UPI records during enrichment. Preserve the originals at intake. Only linked details can inform categorization. Present money in rupees while retaining exact arithmetic.
 
 ## Repeated payment PDFs
 

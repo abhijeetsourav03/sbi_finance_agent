@@ -122,7 +122,7 @@ def render(archive, history, show_rows):
     for col, label in zip(st.columns(6), ["SBI rows", "Exact", "Confirmed", "Probable", "Ambiguous", "Unmatched"]):
         col.metric(label, len(bank) if label == "SBI rows" else result.counts[label])
     st.caption(f"{len(result.links):,} of {len(bank):,} SBI transactions enriched. "
-               "Only exact and confirmed links add UPI details. Extra UPI records are ignored. "
+               "Exact links use date, amount and direction. References and payment details only break ties. Extra UPI records are ignored. "
                "Unmatched SBI rows remain in the ledger.")
 
     def description(k):

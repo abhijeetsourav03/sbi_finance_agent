@@ -31,7 +31,7 @@ For unfamiliar layouts only, a user action can send up to 16 selected, filtered 
 
 ## SBI enrichment and review
 
-The separate SBI enrichment workspace reads the master and selected archived observations or preview-only folder exports. The matcher indexes by date then exact amount and direction. A unique shared 12-digit reference with UPI context can link automatically. Competing candidates stay open. VPA, merchant, counterparty and time are supporting evidence. Missing status remains unknown. Checks for other instruments and accounts are partial. The user verifies the file selection.
+The separate SBI enrichment workspace reads the master and selected archived observations or preview-only folder exports. The matcher indexes by date then exact amount and direction. Saved confirmations consume their pairs first. A sole remaining pair links automatically even with different references. For competing rows on either side, resolve mutually unique shared 12-digit references first, then check VPA, merchant, counterparty and time for unresolved ties. Recheck the remaining pool after each pass. Unresolved competition stays open. Missing status remains unknown. Checks for other instruments and accounts are partial. The user verifies the file selection.
 
 The report writer builds a new workbook, checks that each evidence group links to one movement and rereads original SBI columns, including every debit, credit and balance. Only SBI rows contribute to totals. No AI calls or changes to Gmail, AutoGen or the legacy builder.
 

@@ -69,9 +69,9 @@ A comparison scope incorporates the SBI workbook bytes, selected source labels a
 
 ## Matching and workbook checks
 
-SBI supplies every movement and amount. Python groups eligible UPI observations by date, amount in paise and direction. It excludes conflicting references, repeated identified observations, incompatible account suffixes and recognized held statuses or instruments. Missing status can still be eligible. Account filtering cannot identify unlabelled instruments. The implementation uses heuristics for other-bank, wallet, refund and reversal text.
+SBI supplies every movement and amount. Python groups eligible UPI observations by date, amount in paise and direction. It groups repeated identified observations and excludes incompatible instruments, incompatible account suffixes and recognized held statuses or instruments. Missing status can still be eligible. Account filtering cannot identify unlabelled instruments. The implementation uses heuristics for other-bank and wallet text. Refund wording alone does not exclude a credit.
 
-Automatic exact links require strong unique UPI reference evidence on both sides. Name, VPA and time can add supporting evidence. A unique remaining one-to-one candidate is probable. Competing candidates are ambiguous. A manual confirmation consumes one available observation. Only exact or confirmed links populate UPI detail columns. An unresolved row can still be exported with review required. Extra UPI observations never create SBI rows.
+A unique remaining one-to-one pair links automatically, even with different references. Only ties trigger reference comparison and then supporting name, VPA or time checks. Unresolved ties are ambiguous. A manual confirmation consumes one available observation. Only exact or confirmed links populate UPI detail columns. An unresolved row can still be exported with review required. Extra UPI observations never create SBI rows.
 
 | Report worksheet | Meaning |
 |---|---|

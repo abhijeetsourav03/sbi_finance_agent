@@ -118,13 +118,13 @@ def hold(obs):
     if (obs["status"] or "").strip().lower() not in ("", "success", "successful", "completed", "paid"):
         return "Check status"
     text = (obs["payment_method"] or "") + " " + (obs["narration"] or "")
-    if re.search(r"wallet|upi[ -]?lite|credit card|refund|revers|failed|pending|cancelled", text, re.I):
+    if obs["direction"] != "credit" and re.search(r"refund|revers", text, re.I):
+        return "Check status"
+    if re.search(r"wallet|upi[ -]?lite|credit card|failed|pending|cancelled", text, re.I):
         return "Separate instrument or status review"
     if re.search(r"\b(?:hdfc|icici|axis|kotak|canara|pnb|bob|idfc|yes bank|bank of baroda)\b",
                  obs["payment_method"] or "", re.I):
         return "Other bank instrument"
-    if len(identifiers(obs)) > 1:
-        return "Conflicting identifiers"
     return ""
 
 
@@ -171,6 +171,47 @@ class Result:
         self.counts = Counter(self.status(k) for k in self.bank)
 
 
+BASE = "Same date, amount and direction"
+
+
+def mutual_pairs(edges):
+    """Both ends must agree on a single candidate, independent of input order."""
+    counts = Counter(i for ids in edges.values() for i in ids)
+    return [(k, ids[0]) for k, ids in edges.items() if len(ids) == 1 and counts[ids[0]] == 1]
+
+
+def break_ties(bank, rows, options, sources):
+    evidence = {k: dict.fromkeys(options, BASE) for k in rows}
+    matches = defaultdict(list)
+    numbers = {}
+    ids = {i: identifiers(sources[i][0]) for i in options}
+    for k, text in rows.items():
+        numbers[k] = refs(bank[k]["reference"]) | set(re.findall(
+            r"\b(?:upi|utr|rrn)[\s:/-]+(?:(?:dr|cr|ref|p2p|p2m)[\s:/-]+)?(\d{12})(?!\d)", text))
+        for i in options:
+            if numbers[k] & ids[i]:
+                matches[k].append(i)
+                evidence[k][i] += ", UPI reference"
+    pairs = mutual_pairs(matches)
+    if pairs:
+        return pairs, evidence
+
+    # Weaker details cannot displace a shared reference or resolve conflicting IDs.
+    referenced = {i for candidates in matches.values() for i in candidates}
+    details = defaultdict(list)
+    for k, text in rows.items():
+        for i in options:
+            if i not in matches[k] and (matches[k] or i in referenced or (numbers[k] and ids[i])):
+                continue
+            for field in ("vpa", "counterparty", "merchant", "transaction_time"):
+                if any(value and len(value) >= 4 and re.search(r"(?<!\w)" + re.escape(value.lower()) + r"(?!\w)", text)
+                       for value in (source.get(field) for source in sources[i])):
+                    evidence[k][i] += ", " + field
+                    if i not in details[k]:
+                        details[k].append(i)
+    return mutual_pairs(details), evidence
+
+
 def reconcile(bank, records, approved=None, account=""):
     observations = {o["observation_id"]: o for o in records}
     if len(observations) != len(records):
@@ -186,7 +227,8 @@ def reconcile(bank, records, approved=None, account=""):
             continue
         key = (o["transaction_date"], o["amount_paise"], o["direction"])
         # Without a shared network reference even identical amounts remain independent.
-        ref = next(iter(identifiers(o)), None)
+        ids = identifiers(o)
+        ref = next(iter(ids)) if len(ids) == 1 else None
         clusters[key, ref, None if ref else i].append(o)
 
     for (key, _ref, _unique), group in clusters.items():
@@ -204,47 +246,42 @@ def reconcile(bank, records, approved=None, account=""):
             sources[i] = list(rows.values())
             by_day[key[0]][key[1:]].append(i)
 
-    exact, edges = defaultdict(list), defaultdict(dict)
+    buckets = defaultdict(dict)
     for k, row in bank.items():
         text = (row["details"] + " " + row["reference"]).lower()
-        if re.search(r"revers|refund|\brev\b|upi[ -]?lite|wallet", text):
+        if re.search(r"upi[ -]?lite|wallet", text):
+            continue
+        if "upi" not in text and not refs(row["reference"]) and not re.search(r"\b(?:utr|rrn)[\s:/-]+\d{12}\b", text):
             continue
         debit = money(row["debit"])
-        bucket = by_day[day(row["date"])]
-        candidates = bucket[(debit or money(row["credit"]), "debit" if debit else "credit")]
-        numbers = refs(row["reference"]) | set(re.findall(
-            r"\b(?:upi|utr|rrn)[\s:/-]+(?:(?:dr|cr|ref|p2p|p2m)[\s:/-]+)?(\d{12})(?!\d)", text))
-        if "upi" not in text and not numbers:
-            continue
-        for i in candidates:
-            o = observations[i]
-            other = identifiers(o)
-            if "upi" not in text and not numbers.intersection(other):
-                continue
-            if numbers and other and numbers.isdisjoint(other):
-                continue
-            proof = "Same date, amount and direction"
-            if numbers & other:
-                proof += ", UPI reference"
-                if len(numbers) == 1 and "upi" in text and not (refs(text) - numbers):
-                    exact[k].append(i)
-            for field in ("vpa", "counterparty", "merchant", "transaction_time"):
-                if any(value and len(value) >= 4 and value.lower() in text
-                       for value in (source[field] for source in sources[i])):
-                    proof += ", " + field
-            edges[k][i] = proof
-    frequency = Counter(i for ids in exact.values() for i in ids)
-    links = {k: (ids[0], "Exact", edges[k][ids[0]]) for k, ids in exact.items()
-             if len(ids) == 1 and frequency[ids[0]] == 1}
+        key = day(row["date"]), debit or money(row["credit"]), "debit" if debit else "credit"
+        buckets[key][k] = text
+
+    links, choices = {}, {}
+    decisions = dict(approved or {})
+    for (date, amount, direction), rows in buckets.items():
+        options = dict.fromkeys(by_day[date][amount, direction])
+        for k in list(rows):
+            if k in decisions:
+                i = representative.get(decisions[k], decisions[k])
+                if i not in options:
+                    raise ValueError("Decision no longer valid. Recheck the selected sources.")
+                links[k] = (i, "Confirmed", BASE + ", manually confirmed")
+                del options[i], rows[k], decisions[k]
+        while rows and options:
+            if len(rows) == len(options) == 1:
+                links[next(iter(rows))] = (next(iter(options)), "Exact", BASE + ", unique remaining pair")
+                break
+            pairs, evidence = break_ties(bank, rows, options, sources)
+            if not pairs:
+                choices.update(evidence)
+                break
+            for k, i in pairs:
+                links[k] = (i, "Exact", evidence[k][i])
+                del rows[k], options[i]
+    if decisions:
+        raise ValueError("Decision no longer valid. Recheck the selected sources.")
     used = {v[0] for v in links.values()}
-    for k, i in (approved or {}).items():
-        i = representative.get(i, i)
-        if k in links or i in used or i not in edges.get(k, {}):
-            raise ValueError("Decision no longer valid. Recheck the selected sources.")
-        links[k] = (i, "Confirmed", edges[k][i])
-        used.add(i)
-    choices = {k: {i: proof for i, proof in options.items() if i not in used}
-               for k, options in edges.items() if k not in links}
     # Downstream review and categorization can only see evidence for an SBI row.
     relevant = used | {i for ids in choices.values() for i in ids}
     evidence = {i: o for i, o in observations.items() if i in relevant}
