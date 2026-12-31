@@ -37,6 +37,8 @@ If a file is rejected, check that you chose the right sheet and date format. Try
 
 ## 4. Compare with SBI
 
+Enter amounts and thresholds in rupees. The app compares integer paise internally, so INR 10.09 and INR 10.10 are one paise apart. A missing payment direction still needs separate evidence.
+
 1. Choose **SBI enrichment**. Check the displayed master file. Normally it is data/processed/sbi_master_transactions.xlsx. To use a different prepared master, upload it here.
 2. Under **UPI exports for this SBI account**, select one copy of each relevant statement. Prefer the imported entry with your profile name. Avoid selecting both the folder copy and the imported copy.
 3. Optionally enter the last four account digits. This helps only when the payment app identifies the account. Check your selection, tick the confirmation box and click **Compare transactions**.

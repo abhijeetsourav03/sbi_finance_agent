@@ -33,9 +33,11 @@ For unfamiliar layouts only, a user action can send up to 16 selected, filtered 
 
 For Paytm XLSX comparisons, collect reads held self-transfers from the verified original, including on SQLite cache hits. The tuple of date, integer paise and payment reference must identify exactly one SBI movement before its direction is available. The derived observation carries the SBI ID and cannot link to another movement. Its direction and evidence are specific to this comparison and never written into the independent import cache.
 
+Statement Manager converts INR to integer paise at intake. The SBI master reader normalizes debit, credit and balance once. Matching, review groups, thresholds, category identity and totals use these integers directly. Excel and the UI render rupees at the output boundary. The legacy master builder also converts validated INR records to nullable integer paise before comparing duplicates. Its raw SBI loader still requires the missing extract_sheet and validate_statement functions.
+
 The separate SBI enrichment workspace reads the master and selected archived observations or preview-only folder exports. The matcher indexes by date then exact amount and direction. Saved confirmations consume their pairs first. A sole remaining pair links automatically even with different references. For competing rows on either side, resolve mutually unique shared 12-digit references first, then check VPA, merchant, counterparty and time for unresolved ties. Recheck the remaining pool after each pass. Unresolved competition stays open. Missing status remains unknown. Checks for other instruments and accounts are partial. The user verifies the file selection.
 
-The report writer builds a new workbook, checks that each evidence group links to one movement and rereads original SBI columns, including every debit, credit and balance. Only SBI rows contribute to totals. No AI calls or changes to Gmail, AutoGen or the legacy builder.
+The report writer builds a new workbook, checks that each evidence group links to one movement and rereads original SBI columns, including every debit, credit and balance. Only SBI rows contribute to totals. No AI calls are needed for matching.
 
 ## Repeated payment PDFs
 

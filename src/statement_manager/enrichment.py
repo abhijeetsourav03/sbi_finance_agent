@@ -51,6 +51,8 @@ def money(value, *, excel_number=False):
 
 
 class Ledger(dict):
+    """SBI debit, credit and balance are integer paise. Empty cells remain None."""
+
     def __init__(self):
         super().__init__()
         self.corrected_cells = []
@@ -81,6 +83,7 @@ def master(data):
         for field, col in positions.items():
             token = row[field]
             if not token:
+                row[field] = None
                 continue
             is_numeric = ("Master Transactions", n, col) in numeric
             try:
@@ -90,9 +93,9 @@ def master(data):
             exact = Decimal(value) / 100
             if is_numeric and Decimal(token) != exact:
                 rows.corrected_cells.append((n, field))
-            row[field] = format(exact, ".2f")
-        debit, credit = money(row["debit"]), money(row["credit"])
-        if (not key.strip() or key in rows or not row["balance"] or min(debit, credit) < 0
+            row[field] = value
+        debit, credit = (row["debit"] or 0), (row["credit"] or 0)
+        if (not key.strip() or key in rows or row["balance"] is None or min(debit, credit) < 0
                 or (debit > 0) == (credit > 0)):
             raise ValueError(f"Check SBI row {n} for missing balance, invalid movement or duplicate ID.")
         day(row["date"])
@@ -190,9 +193,9 @@ def movement_index(bank):
     index = defaultdict(list)
     for k, row in bank.items():
         text = (row["details"] + " " + row["reference"]).lower()
-        debit = money(row["debit"])
+        debit = (row["debit"] or 0)
         for ref in movement_refs(row, text):
-            signature = day(row["date"]), debit or money(row["credit"]), ref
+            signature = day(row["date"]), debit or row["credit"], ref
             index[signature].append((k, "debit" if debit else "credit"))
     return index
 
@@ -229,6 +232,8 @@ def break_ties(bank, rows, options, sources):
 
 
 def reconcile(bank, records, approved=None, account=""):
+    if any(type(o["amount_paise"]) is not int or o["amount_paise"] <= 0 for o in records):
+        raise ValueError("UPI amounts must be positive integer paise.")
     observations = {o["observation_id"]: o for o in records}
     if len(observations) != len(records):
         raise ValueError("Select each source observation once.")
@@ -269,8 +274,8 @@ def reconcile(bank, records, approved=None, account=""):
             continue
         if "upi" not in text and not refs(row["reference"]) and not re.search(r"\b(?:utr|rrn)[\s:/-]+\d{12}\b", text):
             continue
-        debit = money(row["debit"])
-        key = day(row["date"]), debit or money(row["credit"]), "debit" if debit else "credit"
+        debit = (row["debit"] or 0)
+        key = day(row["date"]), debit or row["credit"], "debit" if debit else "credit"
         buckets[key][k] = text
 
     links, choices = {}, {}

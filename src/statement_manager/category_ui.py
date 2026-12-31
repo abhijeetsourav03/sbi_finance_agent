@@ -6,7 +6,7 @@ import streamlit as st
 from . import sbi_details
 from .categories import assign, assign_split, category_parts, groups, paytm_details, split_amounts
 from .context import bank_values, context_for, folder_cells, review_sources
-from .enrichment import day, money, rupees
+from .enrichment import day, rupees
 
 
 def descriptions(result, link, obs):
@@ -153,9 +153,9 @@ def review_categories(archive, result, labels, scope, records, account):
                 link = result.links.get(k)
                 obs = result.combined(link[0]) if link else {}
                 preview.append({"Provisional category": label,
-                                "Amount": rupees(money(row["debit"]) or money(row["credit"])),
+                                "Amount": rupees(row["debit"] or row["credit"]),
                                 **descriptions(result, link, obs), "Date": day(row["date"]),
-                                "Direction": "Debit" if money(row["debit"]) else "Credit",
+                                "Direction": "Debit" if (row["debit"] or 0) else "Credit",
                                 "Reason": result.reasons[k], "SBI ID": k,
                                 "App": obs.get("provider"), "Tag": obs.get("provider_tag")})
             st.dataframe(preview, hide_index=True, alt="Suggested categories awaiting human review")
@@ -169,7 +169,7 @@ def review_categories(archive, result, labels, scope, records, account):
     if result.suggestions and not include and st.toggle("Group suggestions by category"):
         choices = {}
         for k, label in result.suggestions.items():
-            side = "Debit" if money(result.bank[k]["debit"]) else "Credit"
+            side = "Debit" if (result.bank[k]["debit"] or 0) else "Credit"
             choices.setdefault((side, "Suggested category", label), []).append(k)
     if not choices:
         st.success("Every transaction has a category.")
@@ -188,7 +188,7 @@ def review_categories(archive, result, labels, scope, records, account):
     summary, amounts = [], {}
     for k in ids:
         row = result.bank[k]
-        amounts[k] = money(row["debit"]) or money(row["credit"])
+        amounts[k] = row["debit"] or row["credit"]
         link = result.links.get(k)
         obs = result.combined(link[0]) if link else {}
         options = context.get(k, [])

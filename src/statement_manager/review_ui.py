@@ -7,7 +7,7 @@ import streamlit as st
 
 from .categories import load_categories
 from .category_ui import review_categories
-from .enrichment import master, reconcile, rupees, money
+from .enrichment import master, reconcile, rupees
 from .inbox import candidates
 from .pdf_layout import LayoutRequired
 from .processed import collect
@@ -54,7 +54,7 @@ def render(archive, history, show_rows):
         return
     st.caption("Leave exports empty to categorize the SBI master alone.")
     allowed = st.checkbox("I checked the selected sources for this SBI account and understand that only SBI movements enter the ledger.")
-    selection = ("processed-v2", archive.owner, upload.file_id if upload else None, names, allowed, account)
+    selection = ("processed-v3", archive.owner, upload.file_id if upload else None, names, allowed, account)
     state = st.session_state
     if state.get("selection") != selection:
         state.pop("run_data", None)
@@ -127,7 +127,7 @@ def render(archive, history, show_rows):
 
     def description(k):
         row = bank[k]
-        return f'{result.status(k)} / {row["date"]} / {rupees(money(row["debit"]) or money(row["credit"]))} / {row["details"]} / {k}'
+        return f'{result.status(k)} / {row["date"]} / {rupees(row["debit"] or row["credit"])} / {row["details"]} / {k}'
 
     pending = [k for k, ids in result.choices.items() if ids]
     if pending:

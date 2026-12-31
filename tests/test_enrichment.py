@@ -183,7 +183,7 @@ def test_inr_text_and_balance_artifact():
     book.save(buf)
     bank = master(buf.getvalue())
     assert bank.corrected_cells == [(2, "balance")]
-    assert bank["0"]["balance"] == "-64.01" and bank["0"]["debit"] == "123456.78"
+    assert bank["0"]["balance"] == -6401 and bank["0"]["debit"] == 12345678
 
 
 def test_extra_upi_data_cannot_change_sbi_report():
@@ -220,7 +220,7 @@ def test_extra_upi_data_cannot_change_sbi_report():
 def test_ledger_filters_and_help():
     from src.statement_manager.ledger_ui import COLUMNS, ledger_rows, filtered
     bank = master(sample(2))
-    bank["1"].update(date="2025-01-02", debit="", credit="2.09")
+    bank["1"].update(date="2025-01-02", debit=None, credit=209)
     result = reconcile(bank, [observation(provider="PhonePe", merchant="Test shop")])
     rows = ledger_rows(result)
     a, b = rows
@@ -339,7 +339,7 @@ def test_group_similar_approved_payees_but_separate_directions():
     bank["1"]["details"] = "UPI/DR/123456789012"
     items = [observation(vpa="Alex@bank"), observation("b", upi_reference="123456789012", vpa="alex@bank")]
     assert list(groups(reconcile(bank, items)).values()) == [["0", "1"]]
-    bank["1"].update(debit="", credit="10.09", details="UPI/CR/123456789012")
+    bank["1"].update(debit=None, credit=1009, details="UPI/CR/123456789012")
     items[1]["direction"] = "credit"
     assert len(groups(reconcile(bank, items))) == 2
 
@@ -538,7 +538,7 @@ def test_context_does_not_convert_coincidences_into_links():
     from src.statement_manager.context import context_for
     from src.statement_manager.categories import suggest_categories
     bank = master(sample(2))
-    bank["1"].update(details="UPI/REF/000123456789/CR", debit="", credit="5.00", balance="94.91")
+    bank["1"].update(details="UPI/REF/000123456789/CR", debit=None, credit=500, balance=9491)
     payment = observation(provider="Paytm", narration="Paid to Sample Shop")
     credit = observation("b", provider="Paytm", direction="credit", amount_paise=500,
                          status="pending", narration="Refund from Sample Shop", upi_reference="123456789012")
@@ -565,7 +565,7 @@ def test_distinct_references_do_not_imply_a_shared_purpose():
     from src.statement_manager.categories import groups
     bank = master(sample(2))
     for k, row in bank.items():
-        row.update(details=f"UPI/REF/00012345678{k}/CR", debit="", credit="10.09")
+        row.update(details=f"UPI/REF/00012345678{k}/CR", debit=None, credit=1009)
     result = reconcile(bank, [observation()])
     assert len(groups(result)) == 2
 
@@ -629,7 +629,7 @@ def test_sbi_narration_fields_in_ledger_and_export():
     bank["0"]["details"] = ("WDL TFR  UPI/DR/000123456789/Test/airp/store1/ABC\n"
                             " 0   0012345678901 AT 00123 SAMPLE BRANCH")
     bank["1"].update(details="DEP TFR UPI/REF/000123456789/CR 001234567\n 8902 AT 00123 SAMPLE BRANCH",
-                     debit="", credit="5.00")
+                     debit=None, credit=500)
     result = reconcile(bank, [])
     first, second = ledger_rows(result)
     assert first["sbi_institution"] == "Airtel Payments Bank"
@@ -722,7 +722,7 @@ def test_resolve_unsigned_paytm_with_sbi_only_at_comparison(tmp_path, imported):
         files = sources(archive, [])
     assert len(collect(archive, files)) == 1
     bank = master(sample())
-    bank["0"].update(details="UPI/CR/000123456789/EXAMPLE", credit="10.09", debit="")
+    bank["0"].update(details="UPI/CR/000123456789/EXAMPLE", credit=1009, debit=None)
     activity = []
     records = collect(archive, files, bank=bank, activity=activity)
     assert len(records) == 2 and "1 self-transfer" in activity[0]["Status"]
@@ -752,3 +752,46 @@ def test_unsigned_payment_cannot_move_to_another_bank_row():
     assert result.status("1") == "Unmatched"
     with pytest.raises(ValueError):
         reconcile(bank, items, {"1": "a"})
+
+
+@pytest.mark.parametrize("invalid", [1009.0, "1009", True, 0, -1])
+def test_reconciliation_rejects_non_integer_or_invalid_paise(invalid):
+    with pytest.raises(ValueError, match="integer paise"):
+        reconcile(master(sample()), [observation(amount_paise=invalid)])
+
+
+def test_integer_bank_amounts_preserve_zero_and_blank():
+    book = load_workbook(BytesIO(sample(amount="0.01")))
+    book.active["G2"] = 0
+    output = BytesIO()
+    book.save(output)
+    bank = master(output.getvalue())
+    row = bank["0"]
+    assert row["debit"] == 1 and row["credit"] is None and row["balance"] == 0
+    result = reconcile(bank, [observation(amount_paise=1)])
+    assert result.status("0") == "Exact"
+    saved = excel_tables(workbook(result))
+    assert saved["Enriched Transactions"][1][4:7] == ["0.01", "", "0"]
+    assert ["Opening (derived)", "0.01"] in saved["Reconciliation Summary"]
+
+
+def test_master_builder_uses_integer_paise_until_export(tmp_path, monkeypatch):
+    from src import master_transaction_builder as builder
+    date = "2025-01-01"
+    row = dict(date=date, details="UPI/DR/000123456789", reference="", debit=Decimal("64.01"),
+               credit=None, balance="-0.01")
+    statement = dict(filename="example.xlsx", records=[row], first_date=date, last_date=date, row_count=1)
+    other = dict(statement, filename="other.xlsx", records=[dict(row, debit="64.010")])
+    frame, review = builder.build_master([statement, other])
+    assert review.empty and len(frame) == 1
+    assert all(str(frame[c].dtype) == "Int64" for c in builder.MONEY_FIELDS)
+    assert frame.debit.iloc[0] == 6401 and frame.balance.iloc[0] == -1
+    monkeypatch.setattr(builder, "OUTPUT_DIR", tmp_path)
+    path = tmp_path / "master.xlsx"
+    monkeypatch.setattr(builder, "MASTER_PATH", path)
+    builder.save_master(frame, review, [statement, other])
+    bank = master(path.read_bytes())
+    assert not bank.corrected_cells
+    assert next(iter(bank.values()))["debit"] == 6401
+    with pytest.raises(ValueError, match="Fractional paise"):
+        builder.build_master([dict(statement, records=[dict(row, debit="64.011")])])

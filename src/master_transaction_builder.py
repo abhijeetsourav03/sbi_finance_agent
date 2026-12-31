@@ -1,6 +1,6 @@
 # src/master_transaction_builder.py
 
-from collections import defaultdict
+from decimal import Decimal
 from datetime import datetime, timezone
 from pathlib import Path
 import hashlib
@@ -15,10 +15,9 @@ from .excel_reader import (
     get_excel_passwords,
     read_encrypted_excel,
 )
-from .sbi_transaction_extractor import (
-    extract_sheet,
-    validate_statement,
-)
+from .statement_manager.enrichment import money
+
+MONEY_FIELDS = ("debit", "credit", "balance")
 
 
 INPUT_DIR = STATEMENTS_DIR
@@ -70,6 +69,8 @@ def make_transaction_id(signature, occurrence):
 
 
 def load_validated_statements():
+    from .sbi_transaction_extractor import extract_sheet, validate_statement
+
     files = sorted(INPUT_DIR.glob("*Email_Statement*.xlsx"))
 
     if not files:
@@ -137,13 +138,22 @@ def load_validated_statements():
 
 
 def build_master(statements):
+    """Accept validated INR records and keep nullable integer paise until export."""
     all_rows = []
 
     for statement in statements:
         filename = statement["filename"]
 
         # Preserve original order within each statement.
-        df = pd.DataFrame(statement["records"])
+        records = statement["records"]
+        df = pd.DataFrame(records)
+        # Read original values before pandas can coerce a nullable column to floats.
+        for field in MONEY_FIELDS:
+            values = (row[field] for row in records)
+            df[field] = pd.array([
+                None if value is None or value == "" else money(str(value))
+                for value in values
+            ], dtype="Int64")
 
         if df.empty:
             continue
@@ -165,7 +175,7 @@ def build_master(statements):
     key = ["date", "daily_txn_no"]
 
     # Check whether the same key has conflicting financial data.
-    # conflicts = []
+    conflicts = []
 
     for (date, number), group in combined.groupby(key):
         signatures = {
@@ -219,10 +229,6 @@ def build_master(statements):
         axis=1,
     )
 
-    master["debit"] = master["debit"].astype(float)
-    master["credit"] = master["credit"].astype(float)
-    master["balance"] = master["balance"].astype(float)
-
     review = pd.DataFrame(
         conflicts,
         columns=[
@@ -264,6 +270,19 @@ def save_master(master, review, statements):
                 sheet_name="Master Transactions",
                 index=False,
             )
+
+            # Write exact numeric INR tokens, bypassing Excel float formatting.
+            sheet = writer.sheets["Master Transactions"]
+            for field in MONEY_FIELDS:
+                column = master.columns.get_loc(field) + 1
+                for n, value in enumerate(master[field], 2):
+                    cell = sheet.cell(n, column)
+                    if pd.isna(value):
+                        cell.value = None
+                    else:
+                        cell.value = format(Decimal(int(value)) / 100, ".2f")
+                        cell.data_type = "n"
+                        cell.number_format = "#,##0.00"
 
             coverage.to_excel(
                 writer,

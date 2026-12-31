@@ -59,13 +59,13 @@ def ledger_rows(result):
     for key, bank in result.bank.items():
         i = result.links[key][0] if key in result.links else None
         linked = result.combined(i) if i else {}
-        debit, credit = money(bank["debit"]), money(bank["credit"])
+        debit, credit = (bank["debit"] or 0), (bank["credit"] or 0)
         main, sub = category_parts(result.categories.get(key))
         rows.append(dict(suggestion=result.suggestions.get(key), reason=result.reasons.get(key),
                          main_category=main, subcategory=sub, transaction_id=key, date=day(bank["date"]),
                          reference=bank["reference"], match=result.status(key), category=result.categories.get(key),
                          differences=", ".join(result.differences(i)) if i else "",
-                         debit=debit or None, credit=credit or None, balance=money(bank["balance"]),
+                         debit=debit or None, credit=credit or None, balance=bank["balance"],
                          direction="Debit" if debit else "Credit",
                          **sbi_details.parse(bank["details"]),
                          **{field: linked.get(field) for field in LEDGER_FIELDS}))

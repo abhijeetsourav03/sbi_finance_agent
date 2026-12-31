@@ -4,14 +4,14 @@ from hashlib import sha256
 import json
 import re
 
-from .enrichment import day, money, refs
+from .enrichment import day, refs
 from .normalize import paise
 
 
 def movement(row):
     # Independent of the selected UPI files and of appended SBI history.
     identity = [row["transaction_id"], day(row["date"]), row["details"], row["reference"],
-                money(row["debit"]), money(row["credit"]), money(row["balance"])]
+                (row["debit"] or 0), (row["credit"] or 0), row["balance"]]
     return sha256(json.dumps(identity).encode()).hexdigest()
 
 
@@ -94,7 +94,7 @@ def paytm_details(result, observation_id):
 
 def group_key(result, key):
     row = result.bank[key]
-    side = "Debit" if money(row["debit"]) else "Credit"
+    side = "Debit" if (row["debit"] or 0) else "Credit"
     linked = {}
     if key in result.links:
         i = result.links[key][0]

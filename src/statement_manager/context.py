@@ -5,11 +5,11 @@ from hashlib import sha256
 from .formats import read_tables
 from .inbox import candidates
 from .storage import PROVIDERS
-from .enrichment import account_suffix, day, hold, identifiers, money, refs, rupees
+from .enrichment import account_suffix, day, hold, identifiers, refs, rupees
 
 
 def bank_values(row):
-    return {name: rupees(money(value)) if name in ("debit", "credit", "balance") and value else value
+    return {name: rupees(value) if name in ("debit", "credit", "balance") and value is not None else value
             for name, value in row.items()}
 
 
@@ -32,8 +32,8 @@ def review_sources(result, keys, records, account=""):
         if k in result.links:
             continue
         row = result.bank[k]
-        debit = money(row["debit"])
-        signature = day(row["date"]), debit or money(row["credit"]), "debit" if debit else "credit"
+        debit = (row["debit"] or 0)
+        signature = day(row["date"]), debit or row["credit"], "debit" if debit else "credit"
         if signature in index:
             available = [o for o in index[signature] if o.get("direction_from_sbi", k) == k]
             if available:
@@ -44,8 +44,8 @@ def review_sources(result, keys, records, account=""):
 def context_for(result, key, records, account=""):
     row = result.bank[key]
     date = day(row["date"])
-    amount = money(row["debit"]) or money(row["credit"])
-    direction = "debit" if money(row["debit"]) else "credit"
+    amount = row["debit"] or row["credit"]
+    direction = "debit" if (row["debit"] or 0) else "credit"
     numbers = refs(row["details"]) | refs(row["reference"])
     linked = {o["observation_id"]: k for k, (i, _, _) in result.links.items() for o in result.sources[i]}
     candidates = {o["observation_id"] for i in result.choices.get(key, {}) for o in result.sources[i]}
@@ -62,7 +62,7 @@ def context_for(result, key, records, account=""):
     for k, other in result.bank.items():
         if k == key:
             continue
-        why = overlap(day(other["date"]), money(other["debit"]) or money(other["credit"]),
+        why = overlap(day(other["date"]), other["debit"] or other["credit"],
                       refs(other["details"]) | refs(other["reference"]))
         if why:
             bank_rows.append({"Shown because": ", ".join(why), **bank_values(other),

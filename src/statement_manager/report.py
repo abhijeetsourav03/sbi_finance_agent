@@ -67,7 +67,7 @@ def workbook(result):
 
     linked = set()
     for k, row in result.bank.items():
-        original = [Decimal(v) if c in MONEY and v else v or None for c, v in row.items()]
+        original = [Decimal(v)/100 if c in MONEY and v is not None else v or None for c, v in row.items()]
         parsed = sbi_details.parse(row["details"])
         parts = [parsed[key] for key in sbi_details.COLUMNS]
         status = result.status(k)
@@ -98,13 +98,13 @@ def workbook(result):
     for status in ("Exact", "Confirmed", "Probable", "Ambiguous", "Unmatched"):
         summary.append([status, result.counts[status]])
     rows = list(result.bank.values())
-    debit, credit = (sum(money(r[c]) for r in rows) for c in ("debit", "credit"))
-    opening = money(rows[0]["balance"]) + money(rows[0]["debit"]) - money(rows[0]["credit"])
+    debit, credit = (sum((r[c] or 0) for r in rows) for c in ("debit", "credit"))
+    opening = rows[0]["balance"] + (rows[0]["debit"] or 0) - (rows[0]["credit"] or 0)
     balance = opening
     gaps = 0
     for r in rows:
-        gaps += balance + money(r["credit"]) - money(r["debit"]) != money(r["balance"])
-        balance = money(r["balance"])
+        gaps += balance + (r["credit"] or 0) - (r["debit"] or 0) != r["balance"]
+        balance = r["balance"]
     for name, amount in (("Opening (derived)", opening), ("Debit", debit), ("Credit", credit), ("Closing", balance)):
         append(summary, [name, Decimal(amount)/100], ["", "balance"])
     validation = book["Validation Report"]
@@ -128,8 +128,8 @@ def workbook(result):
     for record, values in zip(rows, saved[1:], strict=True):
         for field, value in zip(columns, values):
             expected = record[field]
-            if field in MONEY and expected and value:
-                if money(expected) == money(value):
+            if field in MONEY:
+                if expected == (money(value) if value else None):
                     continue
             if expected != value:
                 raise ValueError("SBI row verification failed.")

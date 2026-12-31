@@ -66,3 +66,7 @@ The enriched and unmatched worksheets retain the original details and reference 
 - **SBI party text**, **SBI UPI address text** and **SBI remarks** can be fragments. No missing characters are inferred.
 - **SBI bank code**, **SBI bank name** and **SBI narration IFSC** describe the institution code supplied in the narration. The name lookup is partial. See the [NPCI bank list](https://www.npci.org.in/PDF/nach/live-members-e-mandates/E-Sign-live-bank-list-9-Apr-2025.pdf) and [RBI NEFT FAQ](https://www.rbi.org.in/CommonPerson/english/scripts/FAQs.aspx?Id=274).
 - **SBI trailing ID** preserves a separate numeric token before AT. **SBI branch code** and **SBI branch** preserve the printed branch. **SBI remaining text** shows unparsed material. Codes and identifiers remain text to preserve leading zeroes.
+
+## Money units in reconciliation
+
+The in-memory SBI fields debit, credit and balance contain integer paise or null for an empty cell. A zero balance is valid. UPI and mapped bank observations use positive integer amount_paise and a separate direction. For example, INR 10.09 is 1009 paise. Only the SBI ledger contributes to bank totals. Workbook money cells and review filters use rupees. Original source cells are preserved.
