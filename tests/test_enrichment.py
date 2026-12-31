@@ -299,6 +299,18 @@ def test_group_decisions_are_specific_persistent_and_reversible(tmp_path):
         assert db.execute("SELECT COUNT(*) FROM category_events").fetchone()[0] == 2
 
 
+def enter_new_category(app, value, label="Category"):
+    # AppTest serializes only listed options. Simulate the browser's "Add" choice
+    # for both the input event and the following rerun (e.g. clicking Save).
+    box = next(b for b in app.selectbox if b.label == label)
+    assert box.proto.accept_new_options
+    box.options.append(value)
+    box.select(value).run()
+    for box in app.selectbox:
+        if box.proto.accept_new_options and box.value and box.value not in box.options:
+            box.options.append(box.value)
+
+
 def test_group_ui_assign_and_reopen(tmp_path, monkeypatch):
     root = tmp_path / "statement_manager"
     monkeypatch.setenv("STATEMENT_ROOT", str(root))
@@ -318,16 +330,25 @@ def test_group_ui_assign_and_reopen(tmp_path, monkeypatch):
     picker = next(m for m in app.multiselect if m.label.startswith("Apply to"))
     assert len(picker.value) == 2
     picker.unselect("0").run()
-    next(s for s in app.text_input if s.label.startswith("What category")).input("Test label").run()
-    next(b for b in app.button if b.label == "Save category").click().run()
+    enter_new_category(app, "Test |")
+    assert app.button(key="save-category").disabled
+    assert not any("button.focus()" in h.proto.body for h in app.get("html"))
+    enter_new_category(app, "Test label")
+    assert any("button.focus()" in h.proto.body for h in app.get("html"))
+    assert not app.button(key="save-category").disabled
+    app.button(key="save-category").click().run()
     assert not app.exception and not app.error
     from src.statement_manager.categories import load_categories
     result = reconcile(master(path.read_bytes()), [])
     assert load_categories(Archive(root, "local"), result) == ["Test label"]
     assert result.categories == {"1": "Test label"}
 
-    next(s for s in app.selectbox if s.label == "Reuse a saved category").select("Test label").run()
-    next(b for b in app.button if b.label == "Save category").click().run()
+    category_box, = [s for s in app.selectbox if s.label == "Category"]
+    assert category_box.options == ["Test label"] and category_box.proto.accept_new_options
+    category_box.select("Test label").run()
+    assert any("button.focus()" in h.proto.body for h in app.get("html"))
+    assert not app.button(key="save-category").disabled
+    app.button(key="save-category").click().run()
     assert not app.exception and not app.error
     load_categories(Archive(root, "local"), result)
     assert result.categories == {"0": "Test label", "1": "Test label"}
@@ -399,24 +420,19 @@ def test_tagged_review_in_app(tmp_path, monkeypatch):
     assert row[headers.index("UPI description")] == "Paid to Bengaluru metro"
     assert not row[headers.index("Your category")] and row[headers.index("Suggested category")] == "Travel"
     app.toggle[0].set_value(True).run()
-    assert {"Paid to Bengaluru metro", "Office commute"} <= {t.value for t in app.text}
-    panel = next(e for e in app.expander if e.label == "Transaction evidence")
-    assert "UPI/DR/000123456789" in {t.value for t in panel.text}
-    next(b for b in app.button if b.label == "Read original folder row").click().run()
-    assert any(c.value == "Original cells in source order" for c in app.caption)
+    assert all(e.label != "Transaction evidence" for e in app.expander)
+    assert all(b.label != "Read original folder row" for b in app.button)
     assert any("Paid to Bengaluru metro" in option for s in app.selectbox
                if s.label == "Similar transactions" for option in s.options)
-    tables = [frame.value for frame in app.dataframe if "Transaction Details" in frame.value.columns]
-    group = next(frame.value for frame in app.dataframe if "UPI source count" in frame.value.columns)
-    assert list(group.columns) == headers
+    group = next(frame.value for frame in app.dataframe if "Match reason" in frame.value.columns)
+    assert list(group.columns[:6]) == ["Date", "Amount", "Direction", "SBI description", "UPI description", "SBI meaning"]
+    assert group.iloc[0]["UPI source count"] == 1
+    assert group.iloc[0]["UPI amount"] == rupees(1009)
+    assert {"SBI reference", "UPI reference", "Review guidance", "Category evidence", "Balance"} <= set(group.columns)
     assert group.iloc[0]["UPI description"] == "Paid to Bengaluru metro"
+    assert group.iloc[0]["UPI notes"] == "Office commute"
     assert group.iloc[0]["Suggested category"] == "Travel"
-    assert group.iloc[0]["debit"] == rupees(1009)
-    assert len(tables) == 2
-    assert next(t for t in tables if "Relation" in t.columns)["Relation"].tolist() == ["Exact"]
-    for table in tables:
-        assert "SBI description" not in table.columns
-        assert table["Transaction Details"].tolist() == ["Paid to Bengaluru metro"]
+    assert group.iloc[0]["Amount"] == rupees(1009)
     next(b for b in app.button if b.label == "Approve suggested category").click().run()
     assert not app.error and not app.exception
     assert load_categories(store, result) == ["Travel"]
@@ -490,15 +506,22 @@ def test_split_group_ui_preserves_exception(tmp_path, monkeypatch):
     app.checkbox[0].check().run()
     app.button[0].click().run()
     app.toggle[0].set_value(True).run()
-    next(s for s in app.selectbox if s.label == "Inspect transaction evidence").select_index(1).run()
-    assert any(t.value == "UPI/DR/000123456783/Store/Bank" for t in app.text)
+    assert all(s.label != "Inspect transaction evidence" for s in app.selectbox)
+    table = next(f.value for f in app.dataframe if "Match reason" in f.value.columns)
+    assert table["UPI description"].tolist() == [""] * 3
+    assert table["Party"].tolist() == ["Store"] * 3
     picker = next(m for m in app.multiselect if m.label.startswith("Apply to"))
     assert len(picker.value) == 3
     picker.unselect("2").run()
+    assert not any(box.label == "SBI row to explain" for box in app.selectbox)
+    assert table["SBI narration reference"].tolist() == ["000123456782", "000123456783", "000123456784"]
+    assert table.iloc[2]["SBI description"] == "UPI/DR/000123456784/Store/Bank"
+    assert "Unified Payments Interface" in table.iloc[2]["SBI meaning"]
+    assert table.iloc[2]["SBI transaction ID"] == "2"
     next(t for t in app.toggle if t.label == "Split by amount").set_value(True).run()
     next(t for t in app.text_input if t.label.startswith("Amount threshold")).input("10.09").run()
-    next(t for t in app.text_input if t.label == "Lower group category").input("Metro | Travel").run()
-    next(t for t in app.text_input if t.label == "Higher group category").input("Top up").run()
+    enter_new_category(app, "Metro | Travel", "Lower group category")
+    enter_new_category(app, "Top up", "Higher group category")
     next(b for b in app.button if b.label == "Save both categories").click().run()
     assert not app.exception and not app.error
     result = reconcile(master(path.read_bytes()), [])
@@ -612,16 +635,14 @@ def test_paytm_credit_in_group(tmp_path, monkeypatch, text, amount, reference):
     app.button[0].click().run()
     app.toggle[0].set_value(True).run()
     assert not app.exception and not app.error
-    frame = next(f.value for f in app.dataframe if "UPI source count" in f.value.columns)
+    frame = next(f.value for f in app.dataframe if "Match reason" in f.value.columns)
     row = frame.iloc[0]
     assert row["Match"] == "Exact"
-    assert "unique remaining pair" in row["Evidence"]
-    checks = next(f.value for f in app.dataframe if "Criterion" in f.value.columns)
-    assert list(checks["Criterion"])[:3] == ["Date", "Amount", "Direction"]
+    assert "unique remaining pair" in row["Match reason"]
     if text.startswith("Transferred"):
-        assert "Unsigned self-transfer" in list(checks["Criterion"])
+        assert "SBI supplied direction" in row["Match reason"]
     assert row["UPI description"] == text
-    assert row["UPI upi_reference"] == reference and row["UPI notes"] == "Sample note"
+    assert row["UPI notes"] == "Sample note"
 
 
 def test_multiple_context_sources_exclude_linked_and_opposite_direction():
@@ -836,3 +857,317 @@ def test_match_explanations_for_ties_and_exclusions():
     bank["1"]["details"] = "ATM withdrawal"
     assert "No UPI marker" in reconcile(bank, items).match_reasons["1"]
     assert "No UPI records" in reconcile(bank, []).match_reasons["0"]
+
+
+def test_party_recognition_across_groups_and_profiles(tmp_path):
+    from src.statement_manager.categories import assign, load_categories
+    bank = master(sample(2))
+    bank["1"]["details"] = "UPI/DR/123456789012"
+    items = [observation(provider="Paytm", narration="Paid to City Metro"),
+             observation("b", provider="B", merchant="CITY   METRO", upi_reference="123456789012")]
+    result = reconcile(bank, items)
+    store = Archive(tmp_path, "local")
+    assign(store, result, ["0"], "Metro | Travel")
+    load_categories(store, result)
+    assert result.suggestions == {"1": "Metro | Travel"}
+    assert "party" in result.reasons["1"]
+    load_categories(Archive(tmp_path, "other"), result)
+    assert not result.suggestions
+    bank["1"].update(credit=1009, debit=None)
+    items[1]["direction"] = "credit"
+    result = reconcile(bank, items)
+    load_categories(store, result)
+    assert not result.suggestions
+
+
+def test_local_party_recognition_is_batched_and_provisional(monkeypatch):
+    from src.statement_manager import party
+    from src.statement_manager.categories import suggest_categories
+    bank = master(sample(2))
+    for key, row in bank.items():
+        row["details"] = f"UPI/DR/00012345678{key}/City Metro/HDFC/secret"
+    result = reconcile(bank, [])
+    calls = []
+    def mock(prompt, schema, model):
+        calls.append(prompt)
+        assert "secret" not in prompt and "00012345678" not in prompt
+        assert schema["required"] == ["0"]
+        return {"0": "Travel"}
+    monkeypatch.setattr(party, "local_json", mock)
+    cache = {}
+    for _ in range(2):
+        suggest_categories(result)
+        party.suggest_local_parties(result, cache, "test")
+        assert result.suggestions == {"0": "Travel", "1": "Travel"}
+        assert not result.categories and not result.links
+    assert len(calls) == 1
+    assert all("Local model" in reason for reason in result.reasons.values())
+
+
+@pytest.mark.parametrize("response", [{"0": "=1+1"}, {"9": "Travel"}, {"0": 99}, []])
+def test_invalid_party_model_output(monkeypatch, response):
+    from src.statement_manager import party
+    monkeypatch.setattr(party, "local_json", lambda *a, **kw: response)
+    with pytest.raises(ValueError):
+        party.classify_batch(["Test Metro"], "test")
+
+
+def test_same_party_tag_suggests_only_for_untagged_debit():
+    from src.statement_manager.categories import suggest_categories
+    bank = master(sample(2))
+    bank["1"]["details"] = "UPI/DR/123456789012"
+    items = [observation(provider="Paytm", narration="Paid to City Metro", provider_tag="Travel"),
+             observation("b", merchant="City Metro", upi_reference="123456789012")]
+    result = reconcile(bank, items)
+    suggest_categories(result)
+    assert result.suggestions == {"0": "Travel", "1": "Travel"}
+    assert "another debit" in result.reasons["1"] and not result.categories
+
+
+def test_review_party_ai_opt_in_and_approval(tmp_path, monkeypatch):
+    from src.statement_manager import party
+    from src.statement_manager.categories import load_categories
+    root = tmp_path / "statement_manager"
+    monkeypatch.setenv("STATEMENT_ROOT", str(root))
+    monkeypatch.setenv("STATEMENT_OWNER", "local")
+    (tmp_path / "processed").mkdir()
+    book = load_workbook(BytesIO(sample()))
+    book.active["C2"] = "UPI/DR/000123456789/City Metro/HDFC/store"
+    path = tmp_path / "processed/sbi_master_transactions.xlsx"
+    book.save(path)
+    calls = []
+    def classify(names, model):
+        calls.append(names)
+        return ["Transport"]
+    monkeypatch.setattr(party, "classify_batch", classify)
+    app = AppTest.from_file("../statement_manager.py", default_timeout=15).run()
+    app.radio(key="workspace").set_value("SBI enrichment").run()
+    app.checkbox[0].check().run()
+    app.button[0].click().run()
+    assert not calls
+    next(w for w in app.checkbox if "unfamiliar debit" in w.label).check().run()
+    app.toggle[0].set_value(True).run()
+    assert calls == [["City Metro"]] and not app.exception
+    frame = next(f.value for f in app.dataframe if "Match reason" in f.value.columns)
+    assert frame.iloc[0]["Suggested category"] == "Transport"
+    result = reconcile(master(path.read_bytes()), [])
+    assert not load_categories(Archive(root, "local"), result)
+    next(b for b in app.button if b.label == "Approve suggested category").click().run()
+    assert not app.error and not app.exception
+    assert load_categories(Archive(root, "local"), result) == ["Transport"]
+
+
+@pytest.mark.parametrize("name,expected", [
+    ("ZEPTO MA", "Groceries"), ("Zepto", "Groceries"), (" BlinkIt ", "Groceries"),
+    ("Swiggy Ltd", "Food delivery"), ("Swiggy Instamart", "Groceries"),
+    ("Uber", "Transportation"), ("Netflix", "Entertainment"),
+    ("Big Basket Private Limited", "Groceries"), ("D-Mart", "Groceries"),
+    ("Zepto MA Services", None), ("Uber Eats", None), ("Blink", None),
+])
+def test_dictionary_sbi_debit(name, expected):
+    from src.statement_manager.categories import suggest_categories
+    from src.statement_manager.party import unknown_businesses
+    bank = master(sample())
+    bank["0"]["details"] = f"UPI/DR/000123456789/{name}/HDFC/store"
+    result = reconcile(bank, [])
+    suggest_categories(result)
+    assert result.suggestions.get("0") == expected
+    assert result.status("0") == "Unmatched" and not result.categories
+    if expected:
+        assert result.reasons["0"] == "Merchant dictionary"
+        assert not unknown_businesses(result)
+
+
+def test_merchant_dictionary_respects_approval_tag_and_credit(tmp_path):
+    from src.statement_manager.categories import assign, load_categories
+    archive = Archive(tmp_path, "test")
+    bank = master(sample())
+    item = observation(provider="Paytm", narration="Paid to Blinkit")
+    result = reconcile(bank, [item])
+    load_categories(archive, result)
+    assert result.suggestions == {"0": "Groceries"}
+    headers, row = excel_tables(workbook(result))["Enriched Transactions"]
+    assert row[headers.index("Suggested category")] == "Groceries"
+    assert row[headers.index("Category evidence")] == "Merchant dictionary"
+    assert not row[headers.index("Your category")]
+    item["provider_tag"] = "Household"
+    load_categories(archive, result)
+    assert result.suggestions == {"0": "Household"}
+    assign(archive, result, ["0"], "Electronics")
+    load_categories(archive, result)
+    assert result.categories == {"0": "Electronics"} and not result.suggestions
+    bank["0"].update(debit=None, credit=1009, details="UPI/CR/000123456789/Blinkit/HDFC/store")
+    result = reconcile(bank, [])
+    load_categories(archive, result)
+    assert not result.suggestions and not result.categories
+
+
+def test_expanded_merchant_catalog_covers_all_categories():
+    from src.statement_manager.party import MERCHANT_CATEGORIES, BUSINESS_ENDINGS, merchant_category
+    assert len(set(MERCHANT_CATEGORIES.values())) >= 48
+    for name, category in MERCHANT_CATEGORIES.items():
+        assert merchant_category(name.upper()) == category
+    for ending, category in BUSINESS_ENDINGS.items():
+        assert merchant_category("Example " + ending) == category
+
+
+@pytest.mark.parametrize("name,expected", [
+    ("Zomato M", "Food delivery"), ("Domino's Pizza", "Dining"),
+    ("BMRCL", "Public transport"), ("IRCTC", "Rail travel"),
+    ("Airtel Broadband", "Mobile and internet"), ("BESCOM", "Electricity"),
+    ("H&M", "Clothing and footwear"), ("1mg", "Pharmacy"),
+    ("Corner Supermarket", "Groceries"), ("Example Veterinary Clinic", "Pet care"),
+    ("Example Clinic", "Healthcare"), ("Example Sports", "Sports"),
+    ("Example Pharmacy Pvt. Ltd.", "Pharmacy"), ("Udemy", "Education"),
+    ("Coursera", "Education"), ("OpenAI", "Software and cloud"),
+    ("Example Mutual Fund", "Investment platform"),
+    ("Paytm", None), ("Razorpay", None), ("Google P", None), ("Amazon Pay", None),
+    ("Example Pharmacy Road", None), ("name@bank Pharmacy", None), ("Rahul", None),
+])
+def test_expanded_categories_are_provisional_for_debits_only(name, expected):
+    from src.statement_manager.categories import suggest_categories
+    bank = master(sample())
+    payment = observation(merchant=name)
+    result = reconcile(bank, [payment])
+    suggest_categories(result)
+    assert result.suggestions.get("0") == expected and not result.categories
+    bank["0"].update(credit=1009, debit=None, details="UPI/CR/000123456789")
+    result = reconcile(bank, [dict(payment, direction="credit")])
+    suggest_categories(result)
+    assert not result.suggestions and not result.categories
+
+
+def test_change_only_selected_rows_across_merchant_groups(tmp_path, monkeypatch):
+    from src.statement_manager.categories import assign, load_categories
+    root = tmp_path / "statement_manager"
+    monkeypatch.setenv("STATEMENT_ROOT", str(root))
+    monkeypatch.setenv("STATEMENT_OWNER", "local")
+    (tmp_path / "processed").mkdir()
+    book = load_workbook(BytesIO(sample(2)))
+    sheet = book.active
+    sheet["C2"] = "UPI/DR/000123456789/Shop/ABCD"
+    sheet["C3"] = "UPI/DR/000123456780/Cafe/ABCD"
+    sheet.append(["2", "2025-01-02", "UPI/CR/000123456781/Person/ABCD", None, None, "10", "89.82"])
+    path = tmp_path / "processed/sbi_master_transactions.xlsx"
+    book.save(path)
+    store = Archive(root, "local")
+    result = reconcile(master(path.read_bytes()), [])
+    assign(store, result, ["0", "1", "2"], "Miscellaneous")
+    app = AppTest.from_file("../statement_manager.py", default_timeout=15).run()
+    app.radio(key="workspace").set_value("SBI enrichment").run()
+    app.checkbox[0].check().run()
+    app.button[0].click().run()
+    app.toggle[0].set_value(True).run()
+    app.toggle[1].set_value(True).run()
+    next(s for s in app.selectbox if s.label == "Filter by current category").select("Miscellaneous").run()
+    assert not app.exception
+    direction = next(s for s in app.selectbox if s.label == "Payment direction")
+    assert len(direction.options) == 2
+    picker = next(m for m in app.multiselect if m.label.startswith("Apply to"))
+    assert not picker.value and len(picker.options) == 2
+    picker.select("1").run()
+    enter_new_category(app, "Dining")
+    next(b for b in app.button if b.label == "Save category").click().run()
+    assert not app.exception and not app.error
+    load_categories(store, result)
+    assert result.categories == {"0": "Miscellaneous", "1": "Dining", "2": "Miscellaneous"}
+
+
+def test_saved_miscellaneous_is_preserved_without_spreading(tmp_path):
+    from src.statement_manager.categories import assign, load_categories
+    store = Archive(tmp_path, "test")
+    bank = master(sample(2))
+    bank["1"]["details"] = "UPI/DR/123456789012"
+    items = [observation(provider="Paytm", narration="Paid to RR BIKE RENTAL Central",
+                         provider_tag="#\U0001f504 Miscellaneous")]
+    items.append(dict(items[0], observation_id="b", upi_reference="123456789012"))
+    result = reconcile(bank, items)
+    assign(store, result, ["0"], "Miscellaneous")
+    load_categories(store, result)
+    assert result.categories == {"0": "Miscellaneous"}
+    assert result.suggestions == {"1": "Vehicle rental"}
+    assign(store, result, ["0"], "Weekend | Travel")
+    load_categories(store, result)
+    assert result.suggestions == {"1": "Weekend | Travel"}
+
+
+def test_specific_tag_wins_over_generic_but_conflicts_need_review():
+    from src.statement_manager.categories import suggest_categories
+    items = [observation(provider="A", provider_tag="Miscellaneous"),
+             observation("b", provider="B", provider_tag="Travel")]
+    result = reconcile(master(sample()), items)
+    suggest_categories(result)
+    assert result.suggestions == {"0": "Travel"}
+    assert "provider_tag" in result.differences("a")
+    items.append(observation("c", provider="C", provider_tag="Meals"))
+    result = reconcile(master(sample()), items)
+    suggest_categories(result)
+    assert not result.suggestions and result.reasons["0"] == "Check source differences"
+
+
+def test_sbi_wallet_hints_follow_bank_direction():
+    from src.statement_manager.sbi_details import parse, review_hint
+
+    load = parse("WDL TFR CBDC SBIDB01234 LOAD 000\n 0000000001 AT 00001 TEST")
+    assert load["sbi_identifier"] == "0000000000001"
+    assert load["sbi_unparsed"] == "SBIDB01234"
+    assert "into a Digital Rupee wallet" in review_hint(load, debit=True)
+    redeem = parse("DEP TFR CBDC SBIDB987 REDM")
+    assert "returned" in review_hint(redeem, debit=False)
+    for fields, debit in [(load, False), (redeem, True), (parse("CBDC OTHER"), True)]:
+        assert "Internal Transfer" not in review_hint(fields, debit=debit)
+    assert "does not confirm" in review_hint(parse("UPI/REF/000123456789/CR"), debit=False)
+    assert "unassigned" in review_hint(parse("UNKNOWN"), debit=True)
+
+
+@pytest.mark.parametrize("name,brand", [
+    ("Next Billion Tech Pvt Ltd", "Groww"), ("Nextbillion Technology Private Limited", "Groww"),
+    ("Groww Invest Tech Pvt. Ltd.", "Groww"), ("RKSV Securities India Pvt Ltd", "Upstox"),
+    ("Angel Broking Limited", "Angel One"), ("Moneylicious Securities Pvt Ltd", "Dhan"),
+    ("Zerodha Brokin G", "Zerodha"), ("PhonePe Wealth Broking", "PhonePe Invest"),
+    ("INDstocks Private Limited", "INDmoney"), ("JM Financial Services Ltd", "BlinkX"),
+])
+def test_broker_aliases_in_review_and_workbook(name, brand):
+    from src.statement_manager.categories import suggest_categories
+    from src.statement_manager.category_ui import review_row
+    result = reconcile(master(sample()), [observation(narration="Paid to " + name)])
+    suggest_categories(result)
+    row = review_row(result, "0")
+    assert row["Broker platform"] == brand
+    assert name in row["Broker evidence"] and row["UPI description"] == "Paid to " + name
+    assert row["Suggested category"] == "Investment platform" and not result.categories
+    headers, values = list(load_workbook(BytesIO(workbook(result))).worksheets[0].values)
+    assert values[headers.index("Associated broker entity")] == row["Associated broker entity"]
+    assert values[headers.index("Broker platform")] == brand
+
+
+@pytest.mark.parametrize("details,brand", [
+    ("DEP TFR NEFT*ICIC0001234*REF123*NEXTBILLION TE  C", "Groww"),
+    ("DEP TFR IMPS/000123456789/ABC-123 456-ZERODHA /123", "Zerodha"),
+    ("DEP TFR IMPS/000123456789/ABC-XX123-GROWW IN/IMPS", "Groww"),
+])
+def test_broker_credit_is_not_assumed_income(details, brand):
+    from src.statement_manager.categories import suggest_categories
+    from src.statement_manager.party import broker_details
+    bank = master(sample())
+    bank["0"].update(debit=None, credit=1009, details=details)
+    result = reconcile(bank, [])
+    suggest_categories(result)
+    platform, _, evidence = broker_details(result, "0")
+    assert platform == brand
+    if brand == "Groww":
+        assert evidence.startswith("Possible")
+    assert not result.suggestions and not result.categories
+
+
+def test_broker_names_do_not_match_generic_terms_or_override_conflicts():
+    from src.statement_manager.categories import suggest_categories
+    from src.statement_manager.party import broker_details, merchant_category
+    for name in ("Dhan", "Next Billion", "PhonePe", "Paytm", "Share market", "Groww Store", "groww@bank"):
+        assert merchant_category(name) is None
+    bank = master(sample())
+    bank["0"]["details"] = "UPI/DR/000123456789/GROWW IN/ICIC"
+    result = reconcile(bank, [observation(merchant="Zerodha")])
+    suggest_categories(result)
+    assert broker_details(result, "0")[0] is None and not result.suggestions
+    assert "Conflicting broker names" in result.reasons["0"]

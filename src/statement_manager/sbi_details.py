@@ -29,7 +29,7 @@ POSTINGS = {
 CHANNELS = {
     "UPI": "Unified Payments Interface", "IMPS": "Immediate Payment Service",
     "NEFT": "National Electronic Funds Transfer", "ATM": "Automated Teller Machine",
-    "CBDC": "Central bank digital currency",
+    "CBDC": "Central Bank Digital Currency",
 }
 BANKS = {
     "YESB": "Yes Bank", "SBIN": "State Bank of India", "UTIB": "Axis Bank",
@@ -46,6 +46,9 @@ def parse(details):
     fields = dict.fromkeys(COLUMNS)
     # Rejoin a numeric ID only where a line break splits the expected 13 digits.
     text = re.sub(r"(?<!\d)(\d{9})[ \t]*[\r\n]+\s*(\d{4})(?=\s+AT\s)", r"\1\2", details)
+    # CBDC entries can wrap the same trailing identifier after three digits.
+    if re.match(r"^(?:WDL|DEP)\s+TFR\s+CBDC\s", text.strip()):
+        text = re.sub(r"(?<!\d)(\d{3})[ \t]*[\r\n]+\s*(\d{10})(?=\s+AT\s)", r"\1\2", text)
     # On wrapped transfers the last remark character appears on the next line.
     if re.match(r"^(?:WDL|DEP)\s+TFR\s+UPI/(?:DR|CR)/", text.strip()):
         text = re.sub(r"(?<=\S)[\r\n]+[ \t]*(\S)(?=\s+[0-9]{13}\s+AT\s)", r"\1", text)
@@ -102,8 +105,38 @@ def parse(details):
             fields["sbi_number"], text = match.groups()
     elif fields["sbi_posting"] == "ATM WDL":
         fields["sbi_channel"] = "ATM"
-    elif text.startswith("CBDC "):
+    elif text == "CBDC" or text.startswith("CBDC "):
         fields["sbi_channel"] = "CBDC"
+        match = re.fullmatch(r"CBDC (?:([A-Za-z0-9]+) )?(LOAD|REDM|REDEEM)", text)
+        if match:
+            text, operation = match.groups()
+            fields["sbi_operation"] = operation
+            fields["sbi_operation_meaning"] = (
+                "Possible wallet load" if operation == "LOAD" else "Possible wallet redemption"
+            )
     fields["sbi_institution"] = BANKS.get(fields["sbi_bank"])
     fields["sbi_unparsed"] = text or None
     return fields
+
+
+def review_hint(fields, *, debit):
+    """Explain channel clues without assigning a category or changing the ledger."""
+    channel = fields["sbi_channel"]
+    operation = fields["sbi_operation"] or ""
+    if channel == "CBDC":
+        intro = "CBDC means Central Bank Digital Currency. India's Digital Rupee (e\u20b9) is issued by the RBI. "
+        if operation == "LOAD" and debit:
+            clue = "LOAD and this debit suggest money moved from SBI into a Digital Rupee wallet."
+        elif operation in ("REDM", "REDEEM") and not debit:
+            clue = f"{operation} and this credit suggest money returned from a Digital Rupee wallet to SBI."
+        else:
+            return intro + "Check your wallet history to confirm the movement and its purpose."
+        return (intro + clue + " If you confirm both accounts are yours, consider CBDC | Internal Transfer. "
+                "This entry alone cannot establish wallet ownership or spending.")
+    if channel == "UPI" and operation.startswith("REF"):
+        return "REF alone does not confirm a refund or reversal. Check the original payment and app history."
+    if channel == "ATM":
+        return "A cash withdrawal does not identify what you spent the cash on."
+    if channel in ("UPI", "IMPS", "NEFT"):
+        return "Check the party and remarks against your records. SBI may shorten names and payment addresses."
+    return "Check the original narration before choosing a category. You can leave uncertain rows unassigned."

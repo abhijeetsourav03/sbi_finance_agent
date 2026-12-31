@@ -1,0 +1,181 @@
+{
+  "Groww": {
+    "entity": "Groww Invest Tech Private Limited",
+    "aliases": [
+      "Nextbillion Technology",
+      "Nextbillion Tech"
+    ],
+    "source": "https://resources.groww.in/wp-assets/documents/Investor_charter_Jun_2025.pdf",
+    "fragments": [
+      "GROWW IN",
+      "NEXTBILLION TEC"
+    ]
+  },
+  "Zerodha": {
+    "entity": "Zerodha Broking Limited",
+    "aliases": [
+      "Coin by Zerodha",
+      "Kite by Zerodha"
+    ],
+    "source": "https://zerodha.com/contact",
+    "fragments": [
+      "ZERODHA BROKIN"
+    ]
+  },
+  "Upstox": {
+    "entity": "Upstox Securities Private Limited",
+    "aliases": [
+      "RKSV Securities India"
+    ],
+    "source": "https://upstox.com/announcements/updates/notification-about-our-upcoming-changes/"
+  },
+  "Dhan": {
+    "entity": "Raise Securities Private Limited",
+    "aliases": [
+      "Moneylicious Securities",
+      "Dhan Trading"
+    ],
+    "source": "https://dhan.co/download-centre-pdf/account-opening-form.pdf"
+  },
+  "Angel One": {
+    "entity": "Angel One Limited",
+    "aliases": [
+      "Angel Broking"
+    ],
+    "source": "https://www.angelone.in/get-pdf-report-wp/September232021IntimationforNamechangeoftheCompany.pdf"
+  },
+  "INDmoney": {
+    "entity": "INDstocks Private Limited",
+    "aliases": [],
+    "source": "https://www.indmoney.com/"
+  },
+  "FYERS": {
+    "entity": "FYERS Securities Private Limited",
+    "aliases": [],
+    "source": "https://fyers.in/terms-and-conditions"
+  },
+  "5paisa": {
+    "entity": "5paisa Capital Limited",
+    "aliases": [],
+    "source": "https://www.5paisa.com/form/contact"
+  },
+  "m.Stock": {
+    "entity": "Mirae Asset Capital Markets (India) Private Limited",
+    "aliases": [],
+    "source": "https://marktech-images.mstock.com/MACM-CMS/Assets/Rights_and_Obligations.pdf"
+  },
+  "Shoonya": {
+    "entity": "Finvasia Securities Private Limited",
+    "aliases": [],
+    "source": "https://shoonya.com/downloads/pdfs/Finvasia_Client_Guidance_MCX_NCDEX.PDF"
+  },
+  "ICICI Direct": {
+    "entity": "ICICI Securities Limited",
+    "aliases": [],
+    "source": "https://www.icicidirect.com/aboutus"
+  },
+  "HDFC Securities": {
+    "entity": "HDFC Securities Limited",
+    "aliases": [
+      "HDFC Sky"
+    ],
+    "source": "https://hdfcsky.com/trusted-stock-broker-in-india"
+  },
+  "Kotak Securities": {
+    "entity": "Kotak Securities Limited",
+    "aliases": [
+      "Kotak Neo"
+    ],
+    "source": "https://www.kotakneo.com/disclaimer/"
+  },
+  "Axis Direct": {
+    "entity": "Axis Securities Limited",
+    "aliases": [],
+    "source": "https://simplehai.axisdirect.in/images/Annual_reports/2024-25/AXIS_SECURITIES_ANNUAL_REPORT_2024_25.pdf"
+  },
+  "SBI Securities": {
+    "entity": "SBICAP Securities Limited",
+    "aliases": [],
+    "source": "https://www.sbisecurities.in/fileserver/pdf/rfp/Application%20Trading%20Support.pdf"
+  },
+  "Motilal Oswal": {
+    "entity": "Motilal Oswal Financial Services Limited",
+    "aliases": [],
+    "source": "https://www.motilaloswal.com/"
+  },
+  "Sharekhan": {
+    "entity": "Sharekhan Limited",
+    "aliases": [
+      "Mirae Asset Sharekhan"
+    ],
+    "source": "https://www.sharekhan.com/MediaGalary/Upload/AnnualReport_2025-26.pdf"
+  },
+  "BlinkX": {
+    "entity": "JM Financial Services Limited",
+    "aliases": [],
+    "source": "https://blinkx.in/lp/assets/pdf/Registration_details.pdf"
+  },
+  "Paytm Money": {
+    "entity": "Paytm Money Limited",
+    "aliases": [],
+    "source": "https://www.paytmmoney.com/about-us"
+  },
+  "Choice FinX": {
+    "entity": "Choice Equity Broking Private Limited",
+    "aliases": [],
+    "source": "https://choiceindia.com/stock-market-trading-api/files/Choice_OpenAPI_Integration_Guide_May_2026.pdf"
+  },
+  "Tradejini": {
+    "entity": "Tradejini Financial Services Private Limited",
+    "aliases": [],
+    "source": "https://www.tradejini.com/support/knowledge-base/know/charges/queries/what-is-the-charge-for-fund-transfers-to-my-tradejini-account"
+  },
+  "Alice Blue": {
+    "entity": "Alice Blue Financial Services Private Limited",
+    "aliases": [],
+    "source": "https://wp.aliceblueonline.com/wp-content/uploads/Terms-and-Conditions.pdf"
+  },
+  "Flattrade": {
+    "entity": "Fortune Capital Services Private Limited",
+    "aliases": [],
+    "source": "https://flattrade.in/about/"
+  },
+  "IIFL Capital": {
+    "entity": "IIFL Capital Services Limited",
+    "aliases": [
+      "IIFL Securities"
+    ],
+    "source": "https://www.iiflcapital.com/investor-relations/business-overview"
+  },
+  "SAMCO": {
+    "entity": "SAMCO Securities Limited",
+    "aliases": [
+      "Samruddhi Stock Brokers"
+    ],
+    "source": "https://www.samco.in/about"
+  },
+  "Bigul": {
+    "entity": "Bonanza Portfolio Limited",
+    "aliases": [],
+    "source": "https://bigul.co/policy/rms-policy"
+  },
+  "Geojit": {
+    "entity": "Geojit Investments Limited",
+    "aliases": [
+      "Geojit Financial Services"
+    ],
+    "source": "https://www.geojit.com/StaticPdf/Outcome_20032025.pdf"
+  },
+  "PhonePe Invest": {
+    "entity": "PhonePe Wealth Broking Private Limited",
+    "aliases": [
+      "Share.Market"
+    ],
+    "source": "https://static.share.market/web/trade/docs/KYC_Trading_DP_Account.pdf"
+  },
+  "Pocketful": {
+    "entity": "PACE Stock Broking Services Private Limited",
+    "aliases": [],
+    "source": "https://content.pocketful.in/landingPageImage/complianceDoc/Rights-and-Obligations-to-avail-Margin-Trading-Facility.pdf"
+  }
+}

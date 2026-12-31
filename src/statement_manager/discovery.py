@@ -240,7 +240,9 @@ def discover(item, description, model, usage, clarification=""):
             elif examples == {"text"}:
                 allowed = ["counterparty","merchant","narration","payment_method","direction","notes",
                            "status","upi_reference","source_record_id","vpa","provider_tag","extra"]
-            if known.get("provider_tag") == i and "provider_tag" in allowed:
+            if known.get("mcc") == i:
+                allowed = ["mcc"]
+            elif known.get("provider_tag") == i and "provider_tag" in allowed:
                 allowed = ["provider_tag"]
             elif narration_columns == [i] and "narration" in allowed and known.get("narration", i) == i:
                 allowed = ["narration"]

@@ -6,6 +6,7 @@ import re
 
 from .enrichment import day, refs
 from .normalize import paise
+from .party import generic_category, suggest_known_parties
 
 
 def movement(row):
@@ -145,7 +146,7 @@ def suggest_categories(result):
     result.reasons.clear()
     for group, ids in groups(result, include_labeled=True).items():
         approved = {result.categories[k].casefold(): result.categories[k]
-                    for k in ids if k in result.categories}
+                    for k in ids if k in result.categories and not generic_category(result.categories[k])}
         for k in ids:
             if k in result.categories:
                 continue
@@ -153,14 +154,23 @@ def suggest_categories(result):
                 result.reasons[k] = "Check the UPI match"
                 continue
             i = result.links[k][0] if k in result.links else None
-            if i and result.differences(i):
+            # Keep original tags in the source and workbook. Only specific tags
+            # participate in category precedence and conflict checks.
+            tags = {}
+            for source in result.sources[i] if i else ():
+                value = (source.get("provider_tag") or "").strip()
+                if value and (not value.isprintable() or len(value) > 100 or "|" in value
+                              or value.startswith(("=", "+", "-", "@"))):
+                    result.reasons[k] = "Check provider tag"
+                    break
+                if value and not generic_category(value):
+                    tags[value.casefold()] = value
+            if k in result.reasons:
+                continue
+            if len(tags) > 1 or (i and set(result.differences(i)) - {"provider_tag"}):
                 result.reasons[k] = "Check source differences"
                 continue
-            tag = (result.combined(i).get("provider_tag") or "").strip() if i else ""
-            if tag and (not tag.isprintable() or len(tag) > 100 or "|" in tag
-                        or tag.startswith(("=", "+", "-", "@"))):
-                result.reasons[k] = "Check provider tag"
-                continue
+            tag = next(iter(tags.values()), "")
             if len(approved) > 1 or (approved and tag and tag.casefold() not in
                                     {category_parts(v)[0].casefold() for v in approved.values()}):
                 result.reasons[k] = "Conflicting category evidence"
@@ -172,3 +182,4 @@ def suggest_categories(result):
                 result.reasons[k] = "Provider tag"
             else:
                 result.reasons[k] = "Needs your input"
+    suggest_known_parties(result)

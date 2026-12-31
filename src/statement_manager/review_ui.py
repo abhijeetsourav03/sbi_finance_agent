@@ -153,7 +153,7 @@ def render(archive, history, show_rows):
                        "Only the SBI amount counts.")
             show_rows([comparison_row(o, SBI_ID=k, Differences=", ".join(result.differences(i)))
                        for k, i in multiple for o in result.sources[i]], "combined")
-    review_categories(archive, result, labels, scope, records, account)
+    review_categories(archive, result, labels, scope)
     with st.expander("Inspect SBI ledger and linked evidence"):
         render_ledger(result, scope)
     st.info("Confirmations are saved locally for this owner, workbook, account filter and source selection.")

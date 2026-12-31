@@ -1,12 +1,12 @@
 # Phase 2.1 technical record
 
-Snapshot through 820899d on feature/phase-2.1-transaction-categorization, 30 December 2026. The branch started at 815f31a on feature/phase-2-statement-extraction-v2 under the temporary v3 name. The 15 implementation commits below cover 43 changed files. Gmail and the legacy SBI pipeline already existed at the branch point.
+Original snapshot through 820899d on feature/phase-2.1-transaction-categorization, 30 December 2026. The branch started at 815f31a on feature/phase-2-statement-extraction-v2 under the temporary v3 name. The 15 implementation commits below cover 43 changed files. Gmail and the legacy SBI pipeline already existed at the branch point.
 
 [Windows user guide](STATEMENT_MANAGER_GUIDE.md) | [README](README.md) | [Architecture](ARCHITECTURE.md) | [Data dictionary](DATA_DICTIONARY.md) | [Tasks](TASKS.md)
 
 ## Implementation history
 
-Read this table chronologically. The storage section below describes current behavior.
+Read this table chronologically. The [current workflow](#current-categorization-workflow) supersedes older milestone descriptions.
 
 | Commit | Change |
 |---|---|
@@ -99,10 +99,40 @@ Run the following from the repository root for a synthetic regression check. The
 .\.venv\Scripts\python.exe -c "from adaptive_experiment import run_orbit; run_orbit()"
 ~~~
 
-## Remaining boundaries
+## Current categorization workflow
 
-The legacy SBI builder still has unresolved extractor dependencies. Generic SBI imports do not regenerate the master. This branch prepares evidence for later categorization. Personalized purpose rules, spending categories, a categorization review center and final analysis-ready publication remain future work. Android collection and AutoGen synchronization are outside this branch's extraction work.
+Updated 1 January 2027. See the [current categorization architecture](CATEGORIZATION.md). The original history ends at `820899d`. Documentation checkpoint `6388629` was followed by these changes on Phase 2.1.
 
-## Subsequent feature update
+| Change | Commits | Result |
+|---|---|---|
+| Grouped review | `4d2ba4f`, `33a560f`, `0c5599d` | Combined linked observations, replaced the legacy keyword CLI, introduced provisional labels, saved corrections and amount splits. |
+| Payment descriptions and SBI fields | `b70a70b`, `92ff74b`, `85a0a57` | Used Paytm transaction details for grouping, removed special refund matching and exposed SBI narration fields. |
+| Reconciliation and money | `6df2f71`, `ab97e23`, `bc02805` | Restricted tie-breaks to competition, recovered qualifying unsigned self-transfers and kept ledger calculations in integer paise. |
+| Review display | `f88ad6c`, `339f0d8`, `667ff9c`, `c2cda2a` | Added matching explanations and a full worksheet view. The brief refund-pairing feature was reverted. |
 
-The original snapshot above predates grouped human categorization. The legacy keyword CLI has been removed. Open SBI enrichment and enable Review transaction groups to assign, reuse, correct or clear your own labels. SQLite category_events preserves decisions. Enriched Transactions includes Your category, UPI source count and Source differences. The report still uses eight sheets. Several compatible source observations can now support one movement. See the [updated user guide](STATEMENT_MANAGER_GUIDE.md#5-categorize-similar-transactions).
+### Working changes after c2cda2a
+
+* **Comparison.** A missing sign in a recognized Paytm self-transfer can use the direction of a unique SBI movement sharing its date, amount and reference. This happens only during comparison. Other unsigned rows stay held. Ordinary unique eligible pairs can link despite different references. A match is evidence for enrichment, never proof of purpose.
+* **Review.** The group and split tables now include original SBI and linked UPI descriptions, plain-language SBI meanings, broker names and evidence, source details and category guidance. Date and amount stay pinned in the main table. Search saved labels and enter new ones in one field. Focus moves to Save category after a valid choice with selected rows.
+* **Decisions.** Review by party or proposed category. Split selected payments at a rupee threshold, choose where equality goes and save both sets together. Filter by saved category to reclassify specific transactions. Labels may be a single name or `Subcategory | Main category`. Clearing appends a new event. No standing rule is created.
+* **Storage.** The latest `category_events` entry for each SBI movement controls the saved label. The identity uses the SBI ID, date, original details, reference, debit, credit and balance in paise. Changing UPI selections can change proposals but leaves unchanged SBI movement identities intact. Match confirmations use a separate comparison scope.
+
+### How suggestions are chosen
+
+1. Keep the existing saved decision. Hold ambiguous links, conflicting specific tags and relevant source discrepancies for review.
+2. Compare consistent approved examples in the group with the direct provider tag. A conflicting main category prompts review. A generic tag such as Miscellaneous is retained as source data and skipped for inference. Generic saved labels do not spread.
+3. Check consistent approved decisions for the same normalized party and direction across groups. Check explicit direction-compatible transaction wording in bank text, linked descriptions and notes. Unclear or contradictory wording may leave a row unresolved.
+4. For debits, check merchant category codes, merchant aliases and business endings. Disagreement between the code and recognized business calls for review. A consistent specific tag from another debit to the same party can help if these checks yield nothing.
+5. Optional local Ollama assistance checks eligible unresolved debit names in batches of ten. The default is `qwen3:4b`, configured with `STATEMENT_PARTY_MODEL`. Approvals alone write category history. The app does not train a personal model.
+
+The [merchant catalog](src/statement_manager/merchant_categories.json) and [transaction catalog](src/statement_manager/transaction_categories.json) currently cover 932 normalized names, 197 business endings, 257 merchant codes and 349 distinct phrases or standalone terms across 108 labels. These are coverage counts, not measured accuracy. See [architecture](ARCHITECTURE.md), [field definitions](DATA_DICTIONARY.md) and [review instructions](STATEMENT_MANAGER_GUIDE.md#5-categorize-similar-transactions).
+
+### Category export and validation, 1 January 2027
+
+The first categorized workbook was built and checked against the local master and owner history. The [offline audit](CATEGORY_AUDIT.md) compares the exact SBI rows and amounts, match counts, running balances and saved labels before generating a private workbook. It identifies potential label variants, parent inconsistencies, source conflicts and transfers requiring financial interpretation. Keep the results private. The next step is to decide which variants to unify, review material flags and agree the treatment rules. The regression suite passed 290 tests, including synthetic stale exports, balance gaps, duplicate rows and mismatched summaries.
+
+### Limitations and next step
+
+The legacy raw SBI loader still lacks `extract_sheet` and `validate_statement`. Use the existing validated master. BHIM and CRED layouts still require verification against supplied exports. Natural-language standing rules, anomaly queues, a personal classifier and gated analysis-ready publication remain pending. The eight-sheet enrichment workbook is available now. The Android and AutoGen workstreams remain separate.
+
+Check the [category quality audit](CATEGORIZATION.md#quality-audit) before beginning the [deferred model comparison](HYBRID_CATEGORIZATION_PLAN.md).

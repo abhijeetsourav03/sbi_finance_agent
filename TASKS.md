@@ -2,6 +2,26 @@
 
 Initial branch `feature/phase-2.1-transaction-categorization` was renamed from v3, created from `feature/phase-2-statement-extraction-v2` at 815f31a. Clean working tree, no tracked automated tests. README describes the older Gmail pipeline. The five project memory documents on Phase 4 describe a different checkout. Use their exact money, provenance and sidecar conventions without importing the agent.
 
+## Active checkpoint, 1 January 2027
+
+- [x] Complete first-pass labeling and rebuild the enriched workbook. Preserve historical reports.
+- [x] Document group review, searchable labels, focus behavior, broker evidence and category replay in [categorization architecture](CATEGORIZATION.md).
+- [x] Compare the local snapshot to the master and saved decisions. Generate a private [quality audit](CATEGORY_AUDIT.md) with category inventory, possible variants and treatment prompts.
+- [ ] Review flagged source differences and label variants. Preserve legitimate exceptions. Re-export after corrections.
+- [ ] Define financial treatment independently of category, then validate aggregate sheets and publication gates before integration with the financial agent.
+- [ ] Keep the [hybrid experiment](HYBRID_CATEGORIZATION_PLAN.md) separate until explicitly resumed.
+
+## Historical checkpoint, 31 December 2026
+
+- [x] Implement the [current Phase 2.1 workflow](PHASE_2_1.md#current-categorization-workflow), including compact review, saved-category filtering, generic tag fallback and provisional merchant and transaction suggestions.
+- [x] Verify the synthetic regression suite and read back a local comparison in memory. Keep the original ledger and category history unchanged.
+- [ ] Finish human review of pending matches, suggestions and uncertain rows. Leave unknown purposes open where evidence is missing.
+- [ ] Validate and retain a dated workbook after review. Check SBI counts, debit and credit sums, balance gaps and saved labels.
+- [x] Reserve a local experiment branch directly from Phase 2 v2 without changing the current checkout.
+- [ ] After Phase 2.1 review, follow the [hybrid experiment plan](HYBRID_CATEGORIZATION_PLAN.md). No personal model training or classifier comparison has started.
+
+The entries below are chronological. Later updates supersede the earlier descriptions of refund inference and the review interface.
+
 ## Audit before implementation
 
 * Gmail downloads allowed attachments with a message/part/name manifest. At audit time the default input was data/raw_statements. This identifies attachments, not identical bytes across downloads.

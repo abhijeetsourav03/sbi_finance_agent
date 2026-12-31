@@ -17,7 +17,7 @@ Set-Location D:\sbi_finance_agent
 .\.venv\Scripts\python.exe -m streamlit run statement_manager.py --server.address 127.0.0.1 --browser.gatherUsageStats=false
 ~~~
 
-Keep that window open. If a browser tab does not open, visit [Statement Manager](http://127.0.0.1:8501) or use the address shown in PowerShell. Expand the left sidebar to switch screens. For first-time installation, see [setup](README.md#startup-and-import).
+Keep that window open. If a browser tab does not open, visit [Statement Manager](http://127.0.0.1:8501) or use the address shown in PowerShell. Expand the left sidebar to switch screens. For first-time installation, see [setup](SETUP_AND_IMPORT.md#startup-and-import).
 
 ## 3. Add your payment statements
 
@@ -48,7 +48,7 @@ Paytm sometimes lists **Transferred to Self** without a plus or minus sign. Thes
 
 | Match | What to do |
 |---|---|
-| Exact | One eligible SBI row and one payment agree on date, amount and direction. References can differ. If either side has several candidates, the app checks references first, then payment details. Check **Transaction evidence** for differences. |
+| Exact | One eligible SBI row and one payment agree on date, amount and direction. References can differ. If either side has several candidates, the app checks references first, then payment details. Use **Inspect SBI ledger and linked evidence** for details. |
 | Probable or Ambiguous | Open **Review possible matches**. Compare the references and original statement. Choose **Verified observation** and **Confirm match** only when certain. Leave unresolved choices open. |
 | Confirmed | You approved the link. Use **Undo last confirmation** if necessary. |
 | Unmatched | The SBI payment remains in the report without added details. |
@@ -57,27 +57,25 @@ For example, if two payments of INR 500 occurred on the same day, compare their 
 
 If the same payment appears in multiple apps, expand **Inspect combined sources** when available. A vertical bar separates different values in the ledger. Check the original records for the source of each detail. Two different account endings require a decision. You can leave the export selection empty to work from SBI alone.
 
-### Inspect the evidence before deciding
+### Review the payment details
 
-Under **Review transaction groups**, choose **Inspect transaction evidence** for a group with multiple payments. For a single payment, its evidence is already selected. Open **Transaction evidence** to see the original SBI narration and complete bank row. The panel opens automatically for unlinked rows.
-
-The group table and amount-split previews show every **Enriched Transactions** column in workbook order. Scroll horizontally or expand the table. The original SBI narration appears in **details**. Linked payment text is in **UPI description**. Check **Match** and **Evidence** for reconciliation and **Category evidence** for the suggestion. Amounts are shown in rupees. Unconfirmed payments stay out of the workbook columns and can be inspected separately under **Transaction evidence**.
-
-The selected payment's match reason appears below the table. Choose a row under **Inspect transaction evidence** when a group contains several payments. Expand **Transaction evidence** to see how many eligible payments remained after each check. The counts start with normalized payments from the selected statements. Rows held at intake may be absent. The first zero shows where the search stopped. A reference difference can appear in the source comparison even if the payment was unique and required no tie-break.
-
-Read the **Relation** and **Checks** columns. Exact and Confirmed rows supply linked details. Unconfirmed candidates need separate match review. **Context only** rows share a reference or the same date and amount, possibly with different directions, references or statuses. This can include a payment already linked to another movement. Other SBI entries with these overlaps appear separately. Use these records to decide for yourself. They do not change the match, category or totals.
-
-Choose **Inspect UPI source record** for the individual normalized fields, source file, sheet and row. Expand the original cells for imported payments. For a folder comparison use **Read original folder row** while the unchanged file is available. Only records in the current comparison are inspected. A missing source may require checking the original export.
+The group table and amount-split previews show the original **SBI description**, linked **UPI description** and **SBI meaning** side by side. **Party** uses the linked merchant or counterparty when available, then SBI party text. **UPI description** stays blank without a linked description. See **Review possible matches** for unconfirmed candidates.
 
 ## 5. Categorize similar transactions
 
-After comparing transactions, open **Review automatically categorized transactions**. The proposed labels come from the payment app or from your approved examples in the same group. Check the reason and description. A tag can be too broad, even when the payment match is exact.
+After comparing transactions, open **Review automatically categorized transactions**. The app checks payment tags and your approved examples. For rows that still need a category, it also looks for the same party across groups in the current comparison. It keeps credits separate from debits. A consistent tag on another debit can suggest a category. Check the reason and description. A tag can be too broad, even when the payment match is exact.
+
+Recognized debit merchants receive a provisional category automatically during comparison. The [merchant dictionary](src/statement_manager/merchant_categories.json) covers 48 categories. It checks complete names first, then business endings such as Pharmacy, Supermarket or Veterinary Clinic. Specific provider tags and your approved decisions take priority. Generic tags such as Miscellaneous, Other or Uncategorized stay in the source data while the app checks for a more specific suggestion. If no evidence is available, the row stays open for review. A category you saved as Miscellaneous stays on that transaction and is never copied to other payments. For example, Zepto, Blinkit and Swiggy Instamart suggest **Groceries**, Swiggy suggests **Food delivery**, Uber suggests **Transportation** and Netflix suggests **Entertainment**. Look for **Merchant dictionary** in the suggestion reason. A recognized SBI party can supply a suggestion even when **UPI description** is blank. This leaves the match status unchanged. Review and approve the category or enter your own.
+
+The app can also suggest categories for merchants outside the dictionary. It checks [transaction wording and merchant codes](src/statement_manager/transaction_categories.json) when those fields are available. For example, a linked debit with merchant code 5912 can suggest Pharmacy even if the shop name is unfamiliar. An explicit salary credit, cash withdrawal, credit card payment or loan repayment can receive a suggestion without a UPI match. The **Reason** column identifies the evidence. A category is a review label. A cash withdrawal does not say what the money was spent on, and a loan disbursement does not establish income.
+
+For unfamiliar businesses, select **Check unfamiliar debit parties with local AI**. This option appears only when there are eligible names. It runs the installed Ollama model on distinct names in batches. It can take several minutes on a large comparison. The model sees names only. A name might be abbreviated or refer to more than one business. Verify every suggestion before saving. Unclear names may stay blank. To choose a different installed model, set the STATEMENT_PARTY_MODEL environment variable before starting the app. The default is qwen3:4b.
 
 1. Turn on **Review transaction groups** under **Categorize similar transactions**. The largest groups appear first. Money received and money sent appear separately.
-2. Pick a group. To review suggestions across payees, turn on **Group suggestions by category**. Turn it off to see groups without suggestions. Check the date range, total and **UPI description**. Linked Paytm payments use the original Paytm wording for grouping, ignoring differences in spacing and capitalization. Other apps show the linked UPI description. Use **Transaction evidence** to inspect the payment notes, bank row and UPI records. Inspecting a row leaves the category selection unchanged. A familiar name may cover several purposes.
+2. Pick a group. To review suggestions across payees, turn on **Group suggestions by category**. Turn it off to see groups without suggestions. Check the date range, total and **UPI description**. Linked Paytm payments use the original Paytm wording for grouping, ignoring differences in spacing and capitalization. Other apps show the linked UPI description. A familiar name may cover several purposes.
 3. Only uncategorized rows start selected. For example, if nine of ten payments were for groceries and one was a gift, remove the gift from **Apply to these SBI rows**. Check the selected amount.
-4. If every selected row has the same suggestion, click **Approve suggested category** to accept it. To replace it, under **What category do these transactions belong to?**, type Groceries and press Enter. If you have already used that label, you can choose it under **Reuse a saved category**. Click **Save category**. The gift stays available for separate review. You can leave uncertain groups blank.
-5. To change a decision, enable **Include previously categorized transactions**. Select just the rows to change. Save a replacement label or choose **Clear selected categories**. A label never applies automatically to future payments.
+4. If every selected row has the same suggestion, click **Approve suggested category** to accept it. Start typing in **Category** to filter your saved labels. Pick a suggestion or enter a new label such as Groceries and press Enter. The amount split uses the same searchable field for each group. When a valid category and at least one row are selected, keyboard focus moves to **Save category**. Press Enter again or click the button to save. The gift stays available for separate review. You can leave uncertain groups blank.
+5. To change a decision, enable **Include previously categorized transactions** and use **Filter by current category**. Type part of the old label, such as **misc**, then select its exact spelling. Choose **Payment direction** to see credits or debits across merchants. No rows start selected in this filtered view. Under **Apply to these SBI rows**, select only the payments to change. In **Category**, choose a saved label or enter a new one and click **Save category**. You can overwrite the old category directly. **Clear selected categories** removes the label instead.
 
 For a group such as **Paid to Bengaluru metro**, type **Metro | Travel**. The name before the bar is the subcategory. The name after it is the main category. Check the preview before saving. Filter **Main category** by Travel for all travel payments or **Subcategory** by Metro for just metro payments. A single label such as Groceries needs no bar.
 
@@ -112,11 +110,21 @@ Changes after a download require building and downloading another copy. When fin
 
 For a backup, close the app and copy the master, the whole statement_manager folder, original folder-only exports and saved reports to a private location. Keep financial workbooks and backups off shared drives. [Technical storage details](PHASE_2_1.md#storage-and-recovery)
 
+### Recognizing stock brokers
+
+In **Review transaction groups**, look beside **Party** for **Broker platform**, **Associated broker entity** and **Broker evidence**. The same fields appear in newly built **Enriched Transactions** workbooks. The original descriptions stay intact.
+
+For example, [Groww's investor charter](https://resources.groww.in/wp-assets/documents/Investor_charter_Jun_2025.pdf) identifies Nextbillion Technology as the former name of Groww Invest Tech. A statement showing Next Billion Tech Pvt Ltd can therefore point to Groww. A shortened name such as GROWW IN appears as a possible match. Check your broker ledger or contract note to distinguish funding, purchases, charges and withdrawals. A broker credit alone cannot establish investment profit.
+
+The [broker dictionary](src/statement_manager/brokers.json) lists 29 platforms, associated companies, aliases and public sources. Its coverage is limited to the listed names and spelling variants. Conflicting broker names are flagged for review. Platform identification leaves saved categories unchanged.
+
 ### Reading SBI abbreviations
+
+In **SBI enrichment**, turn on **Review transaction groups**. Read **SBI meaning** for the expanded codes and **Review guidance** for clues and uncertainties. Scroll right for SBI and UPI references, payment details, branch and source information, category evidence and matching reasons. Date and amount stay visible in the main table. Double-click a cell to read long text. Only **Apply to these SBI rows** controls which rows receive your category.
 
 After **Compare transactions**, open **Inspect SBI ledger and linked evidence**. Add **SBI narration reference** under **Filter columns** to see entries carrying the same reference. The original **SBI reference** field can be empty even when a number appears in the narration. Compare dates, amounts and directions before interpreting any relationship. The payment app can show a different number.
 
-Use **Column guide** for meanings. The category group shows SBI party text, narration reference and remarks. **Transaction evidence** shows the remaining parsed fields alongside the original. Rebuild and download the workbook to include the new columns. Existing reports stay unchanged.
+Use **Column guide** for meanings. The ledger shows SBI party text, narration reference and remarks. Rebuild and download the workbook to include the new columns. Existing reports stay unchanged.
 
 | Code | How to read it |
 |---|---|
@@ -124,6 +132,8 @@ Use **Column guide** for meanings. The category group shows SBI party text, narr
 | DR / CR | Debit / credit |
 | UPI | Unified Payments Interface |
 | NEFT / IMPS | National Electronic Funds Transfer / Immediate Payment Service |
+| CBDC | Central Bank Digital Currency, the RBI's Digital Rupee. |
+| CBDC LOAD / REDM | A debit with LOAD suggests funding a wallet. A credit with REDM suggests redeeming wallet funds. Check your [Digital Rupee wallet](https://rbi.org.in/SCRIPTs/FAQDisplay.aspx?Id=169) history and confirm ownership before choosing an internal transfer. |
 | ATM WDL | Automated teller machine withdrawal |
 | REF/CR | Credit carrying REF. Verify the purpose independently. |
 | DRC / CEMTEX | Exact SBI meaning unverified. Retain the source wording. |

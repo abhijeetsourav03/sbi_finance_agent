@@ -1,5 +1,7 @@
 # Phase 2.1 architecture
 
+See [categorization internals](CATEGORIZATION.md) for the decision order, broker dictionary, UI, storage, audit and export contract.
+
 `statement_manager.py` is a local Streamlit application. It delegates to `src/statement_manager/`.
 
 * `formats.py` reads UTF-8 CSV, unlocked XLSX, simple HTML, flat JSON and text PDF grids. The reader boundary accepts bytes and returns named tables. Add a verified adapter to ADAPTERS by provider and extension after inspecting a redacted layout and writing regression fixtures. No external model receives uploaded data.
@@ -73,14 +75,26 @@ categories.py separates debit and credit, prioritizes linked VPA, merchant and c
 
 Basic mapping and adaptive discovery use bounded masked examples. Adaptive plans can map provider_tag. The Paytm XLSX adapter retains Tags and reads historical provider-v1 tags from stored source rows. Older folder-only Paytm caches are rebuilt from their original file. Original normalized workbooks remain untouched.
 
-After comparison, suggest_categories evaluates each unapproved movement using linked provider tags and consistent approved labels within the same direction and similarity group in this comparison. A consistent approved example can refine a matching broad tag. Conflicts and uncertain links remain for manual review. Suggestions never feed further suggestions. Only explicit approval or replacement writes category_events. No transaction-level model calls are required.
+After comparison, suggest_categories evaluates each unapproved movement using linked provider tags and consistent approved labels within the same direction and similarity group in this comparison. A consistent approved example can refine a matching broad tag. Conflicts and uncertain links remain for manual review. Only a direct provider tag can carry over as tag evidence for another debit to the same party. Inferred labels do not propagate. Only explicit approval or replacement writes category_events. No transaction-level model calls are required.
 
 ## Payment descriptions and manual evidence review
 
-Paytm Transaction Details takes precedence over the SBI payee for review grouping when the payment is linked. Normalize whitespace and case for grouping, retain the original description for display and keep directions separate. The comparison tables omit the SBI description column. The workbook preserves all original SBI fields.
+Paytm Transaction Details takes precedence over the SBI payee for review grouping when the payment is linked. Normalize whitespace and case for grouping, retain the original description for display and keep directions separate. The group and split tables show the original SBI description beside the linked UPI description and SBI meaning. The workbook preserves all original SBI fields.
 
-The category screen uses context.py to compare one selected SBI movement against other bank rows and the current account-filtered normalized UPI inputs. Evidence includes linked and candidate observations, plus contextual records sharing a 12-digit reference or date and amount, including opposing directions. The evidence view is separate from reconciliation and automatic suggestions. No purpose is inferred from bank codes. Distinct reference-bearing movements without a usable identity stay separate. Original imported fields resolve through the owner database. Folder lookup requires a matching source digest.
+The group review and amount-split tables share a full, horizontally scrollable display of SBI movements, linked payment details, categories and matching reasons. Only linked observations supply UPI descriptions and notes. Party falls back to parsed SBI party text. Candidate review remains in reconciliation. The workbook retains the complete enriched schema.
 
 ## SBI narration inspection
 
-sbi_details.py parses the local SBI master narration into display-only fields. The ledger, review evidence and workbook use the same parser and definitions. Unknown bank codes remain visible, with no invented expansion. Original bank details stay in the workbook. Parsed fields do not affect transaction identity, reconciliation, categories or financial calculations.
+sbi_details.py parses the local SBI master narration into structured fields. The ledger, category group and workbook use the same parser and definitions. Unknown bank codes remain visible, with no invented expansion. Original bank details stay in the workbook. Parsed party text and remarks can inform suggestions. They never change transaction identity, reconciliation or financial calculations.
+
+## Party-based category suggestions
+
+The party lookup prefers a structured merchant or counterparty, then a named recipient or sender in a linked payment description, then the SBI party field. Text comparisons normalize case and whitespace. Existing group decisions, source conflicts and specific payment tags are evaluated first. Generic labels remain in source data and saved history but do not provide category evidence for other rows. Tag-only differences can yield a suggestion if at most one distinct specific tag remains. Conflicting specific tags require review. Remaining rows can use a consistent approved example from the same party and direction in the current owner's comparison. For remaining debits, party.py checks MERCHANT_CATEGORIES before borrowing a tag from another payment. The editable merchant_categories.json groups names and business endings by category. Lookup normalizes case, punctuation and standard company suffixes, then checks explicit aliases before complete business endings, longest first. Duplicate normalized entries within either index fail validation. An investment platform label identifies the business only and does not infer financial treatment. Unrecognized debits can also use a consistent direct payment tag for the same party. Inferred suggestions never train this lookup.
+
+The optional local Ollama step batches up to ten distinct unresolved debit names per request. User approval is required for persistence. The session cache is scoped by comparison and model. Name-only classification is provisional and must never drive reconciliation, monetary calculations or category writes.
+
+## Transaction type coverage
+
+After saved examples and direct tags, transaction_types.py checks direction-specific phrases in the SBI narration, linked UPI description and linked notes. For structured SBI UPI rows it uses remarks to avoid interpreting reference numbers, addresses or party names as a purpose. Single-word labels require a whole field. Multiword phrases use complete tokens, longest first. Opposing directions, conflicting descriptions or uncertain wording can block a suggestion. There is no inference of refunds based on matching amounts.
+
+The local transaction_categories.json maps selected four-digit merchant category codes to broad app labels. The code meanings were checked against [Stripe's merchant category reference](https://docs.stripe.com/issuing/categories). Codes are strings, including leading zeroes. They are used for debits only. A recognized merchant and a disagreeing code require review. No merchant reference lookup is performed online at runtime. Only a user's approval writes a category event. Generic names, transfers without a stated purpose and unsupported codes can still require manual review.

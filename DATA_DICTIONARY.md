@@ -70,3 +70,21 @@ The enriched and unmatched worksheets retain the original details and reference 
 ## Money units in reconciliation
 
 The in-memory SBI fields debit, credit and balance contain integer paise or null for an empty cell. A zero balance is valid. UPI and mapped bank observations use positive integer amount_paise and a separate direction. For example, INR 10.09 is 1009 paise. Only the SBI ledger contributes to bank totals. Workbook money cells and review filters use rupees. Original source cells are preserved.
+
+## Provisional classification
+
+The optional mcc field is a source-supplied four-digit merchant category code. Merchant codes describe a business type and cannot establish an individual purchase. Suggested category contains an unsaved proposal. Category evidence identifies its source. Your category holds a saved decision. Merchant names, MCCs and transaction wording are used for interpretation only. They do not change amounts, directions, SBI matching or bank totals.
+
+### Broker details in category review and Enriched Transactions
+
+| Field | Meaning |
+|---|---|
+| Broker platform | Platform associated with a recognized SBI or linked app name. Blank for unknown or conflicting identities. |
+| Associated broker entity | Company listed for the platform in the local broker dictionary. This can differ from the historical counterparty. |
+| Broker evidence | Matched wording, a possible match on a known shortened name, or a conflict between platforms. |
+
+These display fields do not participate in reconciliation. Investment platform is a provisional debit label. Check transaction purpose separately.
+
+## Private category audit
+
+The [audit workbook](CATEGORY_AUDIT.md) uses snapshot Excel row numbers and SBI transaction IDs for traceability. Categories contains one row per saved label including any unassigned bucket. Debit and credit amounts are aggregated separately using integer paise and exported in INR. Check flags can overlap. Never sum review reason counts as independent transactions.

@@ -11,6 +11,7 @@ from .categories import category_parts
 from .enrichment import money
 from .formats import excel_tables
 from .normalize import Observation
+from .party import broker_details
 
 FIELDS = [k for k in Observation.model_fields if k != "canonical_transaction_id"]
 FIELD_LABELS = {"amount_paise": "amount (INR)", "narration": "description"}
@@ -44,8 +45,12 @@ def enriched_row(result, key):
     differences = result.differences(link[0]) if link else []
     category = result.categories.get(key)
     main, sub = category_parts(category)
+    broker, entity, evidence = broker_details(result, key)
     fields = {
         "UPI description": payment.get("narration"),
+        "Broker platform": broker,
+        "Associated broker entity": entity,
+        "Broker evidence": evidence,
         **{label: parsed[name] for name, (label, _) in sbi_details.COLUMNS.items()},
         "Match": result.status(key),
         "Evidence": link[2] if link else None,

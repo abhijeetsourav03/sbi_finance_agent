@@ -41,3 +41,13 @@ For a new single-table proposal, Python may suggest the opposite sign convention
 Allow users to label selected SBI movements even without UPI evidence. Grouping helps selection and never assigns a label by itself. Preserve unassigned rows, exclude already assigned rows from the default selection and support corrections. Show the count, date range, total in rupees and individual movements before saving. Include the current human label in the ledger and report.
 
 For the same movement, retain complementary observations from multiple sources when a single shared 12-digit identifier, date, paise and direction agree. Conflicting recognized account endings require review. A source group may enrich at most one SBI movement.
+
+## Current categorization contract
+
+Keep provisional suggestions separate from approved labels. Use specific provider tags, compatible approved examples, explicit direction-aware wording and merchant evidence. Preserve generic source tags but continue checking for a meaningful suggestion. Never automatically reuse a generic saved label on another payment. Conflicts and unsupported purposes can remain open. Only explicit user actions save, replace or clear decisions.
+
+Show SBI narration, linked UPI descriptions, code meanings, broker evidence, party, notes, match reason, categories and source fields directly in group review. Use one searchable category input per group. Support filtering by existing label, direction and selected rows. Keep the full enriched workbook independent of UI column order. The optional local name check is for unresolved debit parties. The [personalized model comparison](HYBRID_CATEGORIZATION_PLAN.md) is a future experiment.
+
+## Post-export quality check
+
+Compare the local snapshot against every original master row, latest category decisions, hierarchy, summary counts, amounts and running balances. Report possible label variants and treatment questions separately. Do not mutate the master, owner history or exported snapshot. Keep private outputs under the ignored data directory. See [audit procedure](CATEGORY_AUDIT.md).
