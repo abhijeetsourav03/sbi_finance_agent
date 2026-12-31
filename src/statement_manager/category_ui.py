@@ -5,7 +5,7 @@ import streamlit as st
 
 from . import sbi_details
 from .categories import assign, assign_split, category_parts, groups, paytm_details, split_amounts
-from .context import bank_values, context_for, folder_cells, review_sources
+from .context import bank_values, context_for, folder_cells, review_sources, refund_clues, refund_comparison
 from .enrichment import day, rupees
 from .report import enriched_row
 
@@ -20,19 +20,30 @@ def payment_label(row):
     text = " ".join((row["Transaction Details"] or "No UPI details").split())
     if row["UPI evidence"].startswith("Unconfirmed"):
         text = "Unconfirmed / " + text
+    if row.get("Review clue"):
+        text = "Possible refund / " + text
     if len(text) > 65:
         text = text[:62] + "..."
     return f'{row["Date"]} / {row["Amount"]} / {text} / SBI ID {row["SBI ID"]}'
 
 
-def show_evidence(archive, result, records, account, rows, token):
-    key = next(iter(rows))
+def show_evidence(archive, result, records, account, rows, token, clues):
+    key = next((k for k in rows if k in clues), next(iter(rows)))
     if len(rows) > 1:
-        key = st.selectbox("Inspect transaction evidence", list(rows), key="description-"+token,
+        key = st.selectbox("Inspect transaction evidence", list(rows), index=list(rows).index(key), key="description-"+token,
                            format_func=lambda k: payment_label(rows[k]),
                            help="Inspecting one payment leaves the category selection unchanged.")
     record = rows[key]
     st.text(f"{record['Match']} - {record['Match reason']}", width="stretch")
+    if candidates := clues.get(key):
+        st.info("Possible refund or reversal. An earlier SBI debit has the same date and amount. "
+                + " ".join(dict.fromkeys(candidates.values())))
+        if len(candidates) > 1:
+            st.caption("Several debits qualify. No original payment has been selected.")
+        st.dataframe(refund_comparison(result, key, candidates), hide_index=True,
+                     alt="Selected SBI credit and possible original debits")
+        st.caption("Compare these rows before categorizing. The debit is shown for context only. "
+                   "No refund has been confirmed or deducted from spending.")
     if record["UPI evidence"].startswith("Unconfirmed"):
         st.warning(f"{record['UPI evidence']}. Date, amount and direction agree. "
                    "Check the references and source records below before categorizing. "
@@ -182,12 +193,15 @@ def review_categories(archive, result, labels, scope, records, account):
         st.success("Every transaction has a category.")
         return
 
+    clues = refund_clues(result.bank)
+
     def describe(group):
         side, basis, name = group
         if basis == "Transaction Details":
             name = paytm_details(result, result.links[choices[group][0]][0])[0]
         suggested = sum(k in result.suggestions for k in choices[group])
-        return f"{name} / {side} / {len(choices[group])} payments / {basis} / {suggested} suggested"
+        flag = "Possible refund / " if any(k in clues for k in choices[group]) else ""
+        return f"{flag}{name} / {side} / {len(choices[group])} payments / {basis} / {suggested} suggested"
 
     group = st.selectbox("Similar transactions", list(choices), format_func=describe)
     ids = choices[group]
@@ -207,13 +221,16 @@ def review_categories(archive, result, labels, scope, records, account):
         elif options:
             evidence = f"Unconfirmed / {len(options)} records to inspect"
         summary.append({"Date": day(row["date"]), "Amount": rupees(amounts[k]), "SBI ID": k,
-                        "Match": result.status(k), "Match reason": result.match_reasons[k],
+                        "Review clue": k in clues, "Match": result.status(k), "Match reason": result.match_reasons[k],
                         "UPI evidence": evidence, **descriptions(result, link, display_source)})
     dates = [r["Date"] for r in summary]
     st.text(f"{len(ids)} transactions / {rupees(sum(amounts.values()))} / {min(dates)} to {max(dates)}")
     if context:
         st.caption("Unconfirmed UPI details are for review only. Multiple possibilities are shown separately in Transaction evidence.")
     table = {k: bank_values(enriched_row(result, k)) for k in ids}
+    if any(k in clues for k in ids):
+        table = {k: {"Review clue": "Possible refund" if k in clues else None, **row} for k, row in table.items()}
+        st.caption("Review clue is shown here only. Select a flagged credit below to compare the SBI movements.")
     st.dataframe(list(table.values()), hide_index=True, column_config={
         "details": st.column_config.TextColumn(width="large"),
         "UPI description": st.column_config.TextColumn(width="large"),
@@ -221,7 +238,7 @@ def review_categories(archive, result, labels, scope, records, account):
     }, alt="Enriched Transactions for the selected group")
     token = sha256(repr((scope, group, ids, [result.categories.get(k) for k in ids])).encode()).hexdigest()
     by_id = {r["SBI ID"]: r for r in summary}
-    show_evidence(archive, result, records, account, by_id, token)
+    show_evidence(archive, result, records, account, by_id, token, clues)
     defaults = [k for k in ids if k not in result.categories]
     selected = st.multiselect("Apply to these SBI rows", ids, default=defaults, key="pick-"+token,
                               format_func=lambda k: payment_label(by_id[k]))
