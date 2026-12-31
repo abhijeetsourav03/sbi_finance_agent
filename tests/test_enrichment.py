@@ -12,7 +12,7 @@ from src.statement_manager.enrichment import master, reconcile, display, rupees
 from src.statement_manager.providers import PHONEPE
 from src.statement_manager.report import FIELDS, workbook
 from src.statement_manager.storage import Archive
-from src.statement_manager.review_ui import collect, sources
+from src.statement_manager.ui.review_ui import collect, sources
 
 
 def sample(count=1, amount="10.09", duplicate=False):
@@ -218,7 +218,7 @@ def test_extra_upi_data_cannot_change_sbi_report():
 
 
 def test_ledger_filters_and_help():
-    from src.statement_manager.ledger_ui import COLUMNS, ledger_rows, filtered
+    from src.statement_manager.ui.ledger_ui import COLUMNS, ledger_rows, filtered
     bank = master(sample(2))
     bank["1"].update(date="2025-01-02", debit=None, credit=209)
     result = reconcile(bank, [observation(provider="PhonePe", merchant="Test shop")])
@@ -242,7 +242,7 @@ def test_combined_sources_preserve_evidence_and_sbi_totals():
     for items in ([first, second], [second, first]):
         result = reconcile(master(sample()), items)
         assert result.counts == {"Exact": 1}
-        from src.statement_manager.ledger_ui import ledger_rows
+        from src.statement_manager.ui.ledger_ui import ledger_rows
         row, = ledger_rows(result)
         assert row["merchant"] == "Store" and row["vpa"] == "store@bank" and row["notes"] == "Order"
         tabs = excel_tables(workbook(result))
@@ -376,7 +376,7 @@ def test_multiple_sources_only_link_after_confirmation():
 
 def test_subcategory_first_label(tmp_path):
     from src.statement_manager.categories import assign, load_categories
-    from src.statement_manager.ledger_ui import ledger_rows, filtered
+    from src.statement_manager.ui.ledger_ui import ledger_rows, filtered
     store = Archive(tmp_path, "owner")
     result = reconcile(master(sample()), [observation(narration="Paid to Bengaluru metro")])
     for bad in ("Metro |", "| Travel", "Metro | Travel | Extra"):
@@ -531,8 +531,8 @@ def test_split_group_ui_preserves_exception(tmp_path, monkeypatch):
 
 
 def test_comparison_separates_possible_and_confirmed_descriptions():
-    from src.statement_manager.ledger_ui import ledger_rows
-    from src.statement_manager.review_ui import comparison_row
+    from src.statement_manager.ui.ledger_ui import ledger_rows
+    from src.statement_manager.ui.review_ui import comparison_row
     bank = master(sample())
     obs = observation(upi_reference=None, narration="Paid to Bengaluru Metro")
     candidate = comparison_row(obs)
@@ -655,7 +655,7 @@ def test_multiple_context_sources_exclude_linked_and_opposite_direction():
 
 
 def test_sbi_narration_fields_in_ledger_and_export():
-    from src.statement_manager.ledger_ui import ledger_rows, filtered
+    from src.statement_manager.ui.ledger_ui import ledger_rows, filtered
     bank = master(sample(2))
     bank["0"]["details"] = ("WDL TFR  UPI/DR/000123456789/Test/airp/store1/ABC\n"
                             " 0   0012345678901 AT 00123 SAMPLE BRANCH")
@@ -740,7 +740,7 @@ def unsigned_book():
 @pytest.mark.parametrize("imported", [True, False])
 def test_resolve_unsigned_paytm_with_sbi_only_at_comparison(tmp_path, imported):
     from src.statement_manager.providers import recognize
-    from src.statement_manager.category_ui import descriptions
+    from src.statement_manager.ui.category_ui import descriptions
     archive = Archive(tmp_path, "local")
     data = unsigned_book()
     if imported:
@@ -1129,7 +1129,7 @@ def test_sbi_wallet_hints_follow_bank_direction():
 ])
 def test_broker_aliases_in_review_and_workbook(name, brand):
     from src.statement_manager.categories import suggest_categories
-    from src.statement_manager.category_ui import review_row
+    from src.statement_manager.ui.category_ui import review_row
     result = reconcile(master(sample()), [observation(narration="Paid to " + name)])
     suggest_categories(result)
     row = review_row(result, "0")

@@ -145,7 +145,7 @@ def test_ui_folder_import(store, tmp_path, monkeypatch):
 
 def test_tabular_sources_use_sqlite(store):
     from unittest.mock import patch
-    from src.statement_manager.review_ui import collect, sources
+    from src.statement_manager.ui.review_ui import collect, sources
 
     csv = store.root / "upi/phonepe/source.csv"
     csv.write_bytes(phonepe())

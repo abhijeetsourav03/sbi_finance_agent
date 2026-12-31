@@ -5,15 +5,15 @@ from zipfile import BadZipFile
 
 import streamlit as st
 
-from .categories import load_categories
+from ..categories import load_categories
 from .category_ui import review_categories
-from .enrichment import master, reconcile, rupees
-from .inbox import candidates
-from .pdf_layout import LayoutRequired
-from .processed import collect
+from ..enrichment import master, reconcile, rupees
+from ..inbox import candidates
+from ..pdf_layout import LayoutRequired
+from ..processed import collect
 from .ledger_ui import render_ledger
-from .report import workbook
-from .storage import PROVIDERS, identity
+from ..report import workbook
+from ..storage import PROVIDERS, identity
 
 
 def sources(archive, history):

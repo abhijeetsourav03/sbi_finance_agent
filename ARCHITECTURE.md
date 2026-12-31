@@ -13,6 +13,10 @@ See [categorization internals](CATEGORIZATION.md) for the decision order, broker
 The next stage must link observations to authoritative bank movements with reviewed evidence. Never aggregate all observations as settled payments.
 
 
+## Streamlit UI
+
+The root `statement_manager.py` launcher calls `src/statement_manager/ui/app.py` on each rerun. The UI package contains navigation and intake in `app.py`, adaptive review in `discovery_ui.py`, comparison and export controls in `review_ui.py`, ledger filters in `ledger_ui.py` and category review in `category_ui.py`. Keep parsing, persistence, calculations and workbook generation in the parent `src/statement_manager/` package. New screens should go under `ui/` and call those services.
+
 ## Gmail archive
 
 Gmail downloads use a dedicated gmail subdirectory under data/statement_manager/banks/sbi and the existing data/manifest.json. This is separate from the hashed manual upload folders and owner databases. The fetcher and legacy Excel consumers use the same path resolver. Only the manual upload workflow creates Statement Manager observations.
@@ -69,7 +73,7 @@ For fresh discovery without clarification, workflow tests an opposite signed int
 
 Reconciliation groups compatible sources before matching. A representative observation ID preserves the existing confirmation interface. Member IDs resolve to the group on replay. Without a shared reference records compete independently. Only linked groups supply merged details to the ledger and category review. Distinct values appear side by side. The match sheets retain individual records and their provenance. A difference in payee identity isolates the SBI movement from bulk groups.
 
-categories.py separates debit and credit, prioritizes linked VPA, merchant and counterparty, then considers the SBI payee and normalized descriptions. Uninformative rows stay individual. category_ui.py asks for a label and explicit selection. SQLite records one event per selected SBI movement in a transaction, checking for stale decisions. Choices belong to the current owner and remain valid when the UPI selection changes. No keyword categorizer, external service or automatic future rule runs.
+categories.py separates debit and credit, prioritizes linked VPA, merchant and counterparty, then considers the SBI payee and normalized descriptions. Uninformative rows stay individual. ui/category_ui.py asks for a label and explicit selection. SQLite records one event per selected SBI movement in a transaction, checking for stale decisions. Choices belong to the current owner and remain valid when the UPI selection changes. No keyword categorizer, external service or automatic future rule runs.
 
 ## Provisional category review
 

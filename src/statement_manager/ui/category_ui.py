@@ -4,13 +4,13 @@ import os
 
 import streamlit as st
 
-from . import sbi_details
-from .context import bank_values
+from .. import sbi_details
+from ..context import bank_values
 from .ledger_ui import COLUMNS as LEDGER_COLUMNS
-from .report import LEDGER_FIELDS, enriched_row
-from .party import party_name, suggest_local_parties, unknown_businesses
-from .categories import assign, assign_split, category_parts, checked_label, groups, paytm_details, split_amounts
-from .enrichment import day, rupees
+from ..report import LEDGER_FIELDS, enriched_row
+from ..party import party_name, suggest_local_parties, unknown_businesses
+from ..categories import assign, assign_split, category_parts, checked_label, groups, paytm_details, split_amounts
+from ..enrichment import day, rupees
 
 
 def descriptions(result, link, obs):

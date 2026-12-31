@@ -111,7 +111,7 @@ def test_export_preserves_literal_text():
 
 
 def test_folder_comparison_uses_one_call_for_same_layout(tmp_path):
-    from src.statement_manager.review_ui import collect, sources
+    from src.statement_manager.ui.review_ui import collect, sources
     archive = Archive(tmp_path, "local")
     for name in ("first", "second"):
         (tmp_path / "upi/google_pay" / (name+".pdf")).write_bytes(sample(party=name, reorder=True))
@@ -125,7 +125,7 @@ def test_folder_comparison_uses_one_call_for_same_layout(tmp_path):
 
 
 def test_verified_google_layout_without_ollama(tmp_path):
-    from src.statement_manager.review_ui import collect, sources
+    from src.statement_manager.ui.review_ui import collect, sources
     store = Archive(tmp_path, "local")
     (tmp_path / "upi/google_pay/test.pdf").write_bytes(sample())
     with patch("src.statement_manager.pdf_layout.local_json") as ask:
@@ -167,7 +167,7 @@ def test_enrichment_qwen_retry(tmp_path, monkeypatch):
 
 
 def test_persisted_pdf_skips_reader_after_restart_and_rename(tmp_path):
-    from src.statement_manager.review_ui import collect, sources
+    from src.statement_manager.ui.review_ui import collect, sources
     archive = Archive(tmp_path, "local")
     path = tmp_path / "upi/google_pay/original.pdf"
     path.write_bytes(sample(reorder=True))
@@ -193,7 +193,7 @@ def test_persisted_pdf_skips_reader_after_restart_and_rename(tmp_path):
 
 def test_edited_and_missing_processed_files(tmp_path):
     from pathlib import Path
-    from src.statement_manager.review_ui import collect, sources
+    from src.statement_manager.ui.review_ui import collect, sources
     archive = Archive(tmp_path, "local")
     (tmp_path / "upi/google_pay/source.pdf").write_bytes(sample())
     files = sources(archive, [])
@@ -211,7 +211,7 @@ def test_edited_and_missing_processed_files(tmp_path):
 
 
 def test_profile_import_takes_precedence_and_isolated(tmp_path):
-    from src.statement_manager.review_ui import collect, sources
+    from src.statement_manager.ui.review_ui import collect, sources
     data = sample()
     path = tmp_path / "upi/google_pay/source.pdf"
     paths = []
@@ -242,7 +242,7 @@ def test_profile_import_takes_precedence_and_isolated(tmp_path):
 
 def test_provider_local_extract_and_previous_layout(tmp_path):
     from pathlib import Path
-    from src.statement_manager.review_ui import collect, sources
+    from src.statement_manager.ui.review_ui import collect, sources
     store = Archive(tmp_path, "local")
     base = tmp_path / "upi/google_pay"
     (base / "source.pdf").write_bytes(sample())

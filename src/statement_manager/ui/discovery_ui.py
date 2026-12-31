@@ -9,10 +9,10 @@ from pathlib import Path
 import streamlit as st
 from pydantic import ValidationError
 
-from .discovery import DocumentPlan, describe, FIELDS
-from .extraction import extract
-from .enrichment import rupees
-from .workflow import approve, history, memory, propose, workbook_bytes
+from ..discovery import DocumentPlan, describe, FIELDS
+from ..extraction import extract
+from ..enrichment import rupees
+from ..workflow import approve, history, memory, propose, workbook_bytes
 
 
 def schema_view(archive):

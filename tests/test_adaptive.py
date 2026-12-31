@@ -189,7 +189,7 @@ def test_successful_existing_tabular_import_has_normalized_artifact(store):
 
 
 def test_unknown_upi_and_status_codes(store):
-    from src.statement_manager.review_ui import sources
+    from src.statement_manager.ui.review_ui import sources
     data=b"Date,Money,Way,State,Id\n2026-04-02,200,IN,P,ID=00123456\n"
     digest,_=store.receive("Other","test","new.csv",data)
     config=plan(rule(["date","amount","direction","status","upi_reference"],"explicit",
@@ -280,7 +280,7 @@ def test_sign_warning_before_approval(tmp_path):
     app = AppTest.from_string("""
 import streamlit as st
 from pathlib import Path
-from src.statement_manager.discovery_ui import adaptive
+from src.statement_manager.ui.discovery_ui import adaptive
 from src.statement_manager.storage import Archive
 from src.statement_manager.workflow import propose
 from adaptive_experiment import CASES, TOTALS
