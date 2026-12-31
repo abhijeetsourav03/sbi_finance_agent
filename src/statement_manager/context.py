@@ -2,7 +2,6 @@
 from collections import defaultdict
 from hashlib import sha256
 
-from . import sbi_details
 from .formats import read_tables
 from .inbox import candidates
 from .storage import PROVIDERS
@@ -12,45 +11,6 @@ from .enrichment import account_suffix, day, hold, identifiers, refs, rupees
 def bank_values(row):
     return {name: rupees(value) if name in ("debit", "credit", "balance") and value is not None else value
             for name, value in row.items()}
-
-
-def refund_clues(bank):
-    """Review hints only. Keep every qualifying debit, including categorized rows."""
-    debits = defaultdict(list)
-    clues = defaultdict(dict)
-    for key, row in bank.items():
-        parts = sbi_details.parse(row["details"])
-        ref = parts["sbi_number"]
-        if parts["sbi_channel"] != "UPI" or not ref:
-            continue
-        identity = tuple((parts[field] or "").strip().casefold()
-                         for field in ("sbi_party", "sbi_bank", "sbi_address"))
-        signature = day(row["date"]), row["debit"] or row["credit"]
-        if row["debit"]:
-            debits[signature].append((key, ref, identity))
-            continue
-        for other, number, party in debits[signature]:
-            if number == ref:
-                clues[key][other] = "Same UPI reference"
-            elif all(identity) and identity == party:
-                clues[key][other] = "Same SBI party, bank and UPI address fragment. References differ."
-    return dict(clues)
-
-
-def refund_comparison(result, credit, candidates):
-    rows = []
-    for key in [credit, *candidates]:
-        row = result.bank[key]
-        parts = sbi_details.parse(row["details"])
-        link = result.links.get(key)
-        payment = result.combined(link[0]) if link else {}
-        rows.append({"Movement": "Selected credit" if key == credit else "Possible original debit",
-                     "Date": day(row["date"]), "Amount": rupees(row["credit"] or row["debit"]),
-                     "SBI party": parts["sbi_party"], "Bank": parts["sbi_bank"],
-                     "UPI address fragment": parts["sbi_address"], "SBI UPI reference": parts["sbi_number"],
-                     "Linked UPI description": payment.get("narration"), "Your category": result.categories.get(key),
-                     "SBI ID": key})
-    return rows
 
 
 def selected_records(records, account):
