@@ -180,15 +180,31 @@ def mutual_pairs(edges):
     return [(k, ids[0]) for k, ids in edges.items() if len(ids) == 1 and counts[ids[0]] == 1]
 
 
+def movement_refs(row, text):
+    return refs(row["reference"]) | set(re.findall(
+            r"\b(?:upi|utr|rrn)[\s:/-]+(?:(?:dr|cr|ref|p2p|p2m)[\s:/-]+)?(\d{12})(?!\d)", text))
+
+
+def movement_index(bank):
+    """Only a single SBI movement can supply an unsigned payment's direction."""
+    index = defaultdict(list)
+    for k, row in bank.items():
+        text = (row["details"] + " " + row["reference"]).lower()
+        debit = money(row["debit"])
+        for ref in movement_refs(row, text):
+            signature = day(row["date"]), debit or money(row["credit"]), ref
+            index[signature].append((k, "debit" if debit else "credit"))
+    return index
+
+
 def break_ties(bank, rows, options, sources):
-    evidence = {k: dict.fromkeys(options, BASE) for k in rows}
+    evidence = {k: {i: BASE for i in options if options[i] in (None, k)} for k in rows}
     matches = defaultdict(list)
     numbers = {}
     ids = {i: identifiers(sources[i][0]) for i in options}
     for k, text in rows.items():
-        numbers[k] = refs(bank[k]["reference"]) | set(re.findall(
-            r"\b(?:upi|utr|rrn)[\s:/-]+(?:(?:dr|cr|ref|p2p|p2m)[\s:/-]+)?(\d{12})(?!\d)", text))
-        for i in options:
+        numbers[k] = movement_refs(bank[k], text)
+        for i in evidence[k]:
             if numbers[k] & ids[i]:
                 matches[k].append(i)
                 evidence[k][i] += ", UPI reference"
@@ -200,7 +216,7 @@ def break_ties(bank, rows, options, sources):
     referenced = {i for candidates in matches.values() for i in candidates}
     details = defaultdict(list)
     for k, text in rows.items():
-        for i in options:
+        for i in evidence[k]:
             if i not in matches[k] and (matches[k] or i in referenced or (numbers[k] and ids[i])):
                 continue
             for field in ("vpa", "counterparty", "merchant", "transaction_time"):
@@ -260,15 +276,20 @@ def reconcile(bank, records, approved=None, account=""):
     links, choices = {}, {}
     decisions = dict(approved or {})
     for (date, amount, direction), rows in buckets.items():
-        options = dict.fromkeys(by_day[date][amount, direction])
+        # A bank-derived direction is valid only for its original SBI row.
+        options = {i: next((o["direction_from_sbi"] for o in sources[i] if o.get("direction_from_sbi")), None)
+                   for i in by_day[date][amount, direction]}
         for k in list(rows):
             if k in decisions:
                 i = representative.get(decisions[k], decisions[k])
-                if i not in options:
+                if i not in options or options[i] not in (None, k):
                     raise ValueError("Decision no longer valid. Recheck the selected sources.")
                 links[k] = (i, "Confirmed", BASE + ", manually confirmed")
                 del options[i], rows[k], decisions[k]
         while rows and options:
+            options = {i: owner for i, owner in options.items() if owner is None or owner in rows}
+            if not options:
+                break
             if len(rows) == len(options) == 1:
                 links[next(iter(rows))] = (next(iter(options)), "Exact", BASE + ", unique remaining pair")
                 break
@@ -281,6 +302,9 @@ def reconcile(bank, records, approved=None, account=""):
                 del rows[k], options[i]
     if decisions:
         raise ValueError("Decision no longer valid. Recheck the selected sources.")
+    for k, (i, status, proof) in links.items():
+        if any(o.get("direction_from_sbi") for o in sources[i]):
+            links[k] = (i, status, proof + ", unsigned self-transfer direction from SBI by shared reference")
     used = {v[0] for v in links.values()}
     # Downstream review and categorization can only see evidence for an SBI row.
     relevant = used | {i for ids in choices.values() for i in ids}

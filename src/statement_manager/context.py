@@ -35,7 +35,9 @@ def review_sources(result, keys, records, account=""):
         debit = money(row["debit"])
         signature = day(row["date"]), debit or money(row["credit"]), "debit" if debit else "credit"
         if signature in index:
-            context[k] = index[signature]
+            available = [o for o in index[signature] if o.get("direction_from_sbi", k) == k]
+            if available:
+                context[k] = available
     return context
 
 

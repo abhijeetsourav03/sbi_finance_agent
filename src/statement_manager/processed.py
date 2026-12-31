@@ -14,7 +14,8 @@ from openpyxl.utils import get_column_letter
 from .formats import excel_rows, read_tables
 from .inbox import candidates
 from .pdf_layout import LayoutRequired, PaymentTables
-from .providers import recognize
+from .providers import recognize, self_transfers
+from .enrichment import movement_index
 from .storage import PROVIDERS, ROOT, identity
 from .normalize import Observation, paise
 from .report import append
@@ -216,9 +217,10 @@ def _tabular(archive, item, source, label):
     return rows, "Processed" if not entry else "Rebuilt changed SQLite data"
 
 
-def collect(archive, selected, *, ask_pdf=False, activity=None):
+def collect(archive, selected, *, bank=None, ask_pdf=False, activity=None):
     """Select verified records by original hash, including imports predating the registry."""
     records, seen, plans = [], set(), {}
+    movements = movement_index(bank) if bank else {}
     imported = {r["digest"]: r for r in archive.history() if r["state"] == "Imported"}
     for label, origin in selected.items():
         data = None
@@ -227,7 +229,8 @@ def collect(archive, selected, *, ask_pdf=False, activity=None):
             if digest not in imported:
                 raise ValueError("Refresh the selection to use an imported file.")
             item = dict(imported[digest], kind="import")
-            if sha256(archive.path(item).read_bytes()).hexdigest() != digest:
+            data = archive.path(item).read_bytes()
+            if sha256(data).hexdigest() != digest:
                 raise ValueError("Archived source checksum mismatch.")
         else:
             provider, relative = origin
@@ -249,6 +252,14 @@ def collect(archive, selected, *, ask_pdf=False, activity=None):
         if Path(item["filename"]).suffix.lower() in {".csv", ".xlsx", ".json"}:
             rows, action = _tabular(archive, item, data, label)
             dest = None
+            if (movements and item["provider"] == "Paytm" and item["filename"].lower().endswith(".xlsx")
+                    and (item["kind"] == "folder" or json.loads(item["config"] or "{}").get("adapter") == "provider-v1")):
+                tables = read_tables("Paytm", item["filename"], data)
+                source = dict(filename=item["filename"], sha256=digest, provider="Paytm", profile=item["profile"])
+                extra = self_transfers(tables, source, movements)
+                if extra:
+                    rows.extend(extra)
+                    action += f" + {len(extra)} self-transfer(s) resolved from SBI"
         else:
             action = "Processed"
             try:

@@ -54,7 +54,7 @@ def render(archive, history, show_rows):
         return
     st.caption("Leave exports empty to categorize the SBI master alone.")
     allowed = st.checkbox("I checked the selected sources for this SBI account and understand that only SBI movements enter the ledger.")
-    selection = ("processed-v1", archive.owner, upload.file_id if upload else None, names, allowed, account)
+    selection = ("processed-v2", archive.owner, upload.file_id if upload else None, names, allowed, account)
     state = st.session_state
     if state.get("selection") != selection:
         state.pop("run_data", None)
@@ -75,7 +75,7 @@ def render(archive, history, show_rows):
             data = upload.getvalue() if upload else path.read_bytes()
             bank = master(data)
             activity = []
-            records = collect(archive, {name: files[name] for name in names}, ask_pdf=ask_pdf, activity=activity)
+            records = collect(archive, {name: files[name] for name in names}, bank=bank, ask_pdf=ask_pdf, activity=activity)
             scope = sha256(data)
             digests = {o["sha256"] for o in records}
             scope.update(repr((account, sorted(names), sorted(digests))).encode())

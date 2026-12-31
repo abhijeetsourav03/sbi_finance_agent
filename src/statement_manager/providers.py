@@ -4,7 +4,7 @@ import re
 
 from .exports import timestamp
 from .formats import FormatError, Table
-from .normalize import normalize, paise
+from .normalize import normalize, paise, temporal
 from .pdf_layout import PaymentTables
 
 PAYTM = ["Date", "Time", "Transaction Details", "Other Transaction Details (UPI ID or A/c No)",
@@ -37,15 +37,52 @@ class Export:
 
 
 def paytm(row):
-    day, clock, text, _, account, money, ref, order, remarks, tag, comment = row
-    money = money.strip()
+    text, money = row[2], row[5].strip()
+    if len(row) != len(PAYTM):
+        raise ValueError
     if not money.startswith(("+", "-")):
         if re.match(r"(?i)^(money (un)?blocked for|transferred to self)\b", text) and paise(money, "INR"):
             return "Unsigned hold, release or self-transfer. Direction unverified."
         raise ValueError
+    return paytm_fields(row, money[1:], "credit" if money[0]=="+" else "debit")
+
+
+def paytm_fields(row, amount, direction):
+    day, clock, text, _, account, _, ref, order, remarks, tag, comment = row
     notes = "\n".join(v for v in (remarks, comment) if v)
-    return [day+" "+clock, money[1:], "credit" if money[0]=="+" else "debit", text, order, ref, account, notes,
+    return [day+" "+clock, amount, direction, text, order, ref, account, notes,
             "", "", "", tag]
+
+
+def self_transfers(tables, source, movements):
+    """Resolve only unsigned self-transfers for this comparison. Never change intake."""
+    layout = recognize("Paytm", ".xlsx", tables)
+    if not layout:
+        return []
+    projected = [[] for _ in layout.projected]
+    projected[layout.header] = FIELDS
+    owners = {}
+    for n in layout.review:
+        row = tables[layout.sheet][n-1]
+        if not re.match(r"(?i)^transferred to self\b", row[2]):
+            continue
+        try:
+            date, _ = temporal(row[0].strip(), row[1].strip(), "DMY")
+        except ValueError:
+            continue  # Still held in the original statement.
+        matches = movements.get((date.isoformat(), paise(row[5].strip(), "INR"), row[6].strip()), [])
+        if len(matches) != 1:
+            continue
+        owner, direction = matches[0]
+        owners[n] = owner
+        projected[n-1] = paytm_fields(row, row[5], direction)
+    if not owners:
+        return []
+    records, errors = normalize(projected, layout.header, {k:i for i,k in enumerate(FIELDS)},
+                                "INR", "DMY", dict(source, sheet=layout.sheet))
+    if errors:
+        raise ValueError("Check unsigned Paytm rows " + ", ".join(map(str, errors)))
+    return [dict(r.model_dump(mode="json"), direction_from_sbi=owners[r.row_number]) for r in records]
 
 
 def phonepe(row):

@@ -580,7 +580,11 @@ def test_review_context_distinguishes_candidates_from_links():
         assert evidence[0]["Relation"] == expected
 
 
-def test_unique_credit_with_different_reference_in_group(tmp_path, monkeypatch):
+@pytest.mark.parametrize("text,amount,reference", [
+    ("Refund from Sample Shop", "+10.09", "000999999999"),
+    ("Transferred to Self, State Bank Of India - 1234", "10.09", "000123456789"),
+])
+def test_paytm_credit_in_group(tmp_path, monkeypatch, text, amount, reference):
     from src.statement_manager.providers import PAYTM
     root = tmp_path / "statement_manager"
     store = Archive(root, "local")
@@ -594,8 +598,7 @@ def test_unique_credit_with_different_reference_in_group(tmp_path, monkeypatch):
     bank.save(tmp_path / "processed/sbi_master_transactions.xlsx")
     book = Workbook()
     book.active.append(PAYTM)
-    book.active.append(["01/01/2025", "10:00", "Refund from Sample Shop", "", "",
-                        "+10.09", "000999999999", "", "Sample note", "Tag", ""])
+    book.active.append(["01/01/2025", "10:00", text, "", "", amount, reference, "", "Sample note", "Tag", ""])
     book.save(root / "upi/paytm/example.xlsx")
     app = AppTest.from_file("../statement_manager.py", default_timeout=15).run()
     app.radio(key="workspace").set_value("SBI enrichment").run()
@@ -607,8 +610,8 @@ def test_unique_credit_with_different_reference_in_group(tmp_path, monkeypatch):
     frame = next(f.value for f in app.dataframe if "UPI evidence" in f.value.columns)
     row = frame.iloc[0]
     assert row["UPI evidence"] == row["Match"] == "Exact"
-    assert row["Transaction Details"] == "Refund from Sample Shop"
-    assert row["UPI reference"] == "000999999999" and row["UPI notes"] == "Sample note"
+    assert row["Transaction Details"] == text
+    assert row["UPI reference"] == reference and row["UPI notes"] == "Sample note"
 
 
 def test_multiple_context_sources_exclude_linked_and_opposite_direction():
@@ -683,3 +686,69 @@ def test_tied_details_and_remaining_pair_are_order_independent():
         assert result.links["1"][0] == "b"
     items[1]["merchant"] = "Metro"
     assert reconcile(bank, items).counts == {"Ambiguous": 2}
+
+
+def unsigned_book():
+    from src.statement_manager.providers import PAYTM
+    book = Workbook()
+    book.active.append(PAYTM)
+    for text, amount, ref in [
+        ("Paid to Example", "-1.00", "000000000001"),
+        ("Transferred to Self, State Bank Of India - 1234", "10.09", "000123456789"),
+        ("Money blocked for Example", "10.09", "000123456789"),
+        ("Transferred to Self", "10.09", "111111111111"),
+        ("Transferred to Self", "10.08", "000123456789"),
+    ]:
+        book.active.append(["01/01/2025", "17:37:33", text, "", "State Bank Of India - 80",
+                            amount, ref, "", "Note", "# Self Transfer", ""])
+    buf = BytesIO()
+    book.save(buf)
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize("imported", [True, False])
+def test_resolve_unsigned_paytm_with_sbi_only_at_comparison(tmp_path, imported):
+    from src.statement_manager.providers import recognize
+    from src.statement_manager.category_ui import descriptions
+    archive = Archive(tmp_path, "local")
+    data = unsigned_book()
+    if imported:
+        digest, _ = archive.receive("Paytm", "Old profile", "example.xlsx", data)
+        layout = recognize("Paytm", ".xlsx", archive.inspect(digest))
+        assert archive.save(digest, layout.config()) == 1
+        files = {"Paytm": digest}
+    else:
+        (tmp_path / "upi/paytm/example.xlsx").write_bytes(data)
+        files = sources(archive, [])
+    assert len(collect(archive, files)) == 1
+    bank = master(sample())
+    bank["0"].update(details="UPI/CR/000123456789/EXAMPLE", credit="10.09", debit="")
+    activity = []
+    records = collect(archive, files, bank=bank, activity=activity)
+    assert len(records) == 2 and "1 self-transfer" in activity[0]["Status"]
+    result = reconcile(bank, records)
+    i, status, proof = result.links["0"]
+    assert status == "Exact" and "direction from SBI" in proof
+    obs = result.combined(i)
+    assert obs["direction"] == "credit" and obs["provider_tag"] == "# Self Transfer"
+    assert obs["row_number"] == 3 and obs["transaction_time"] == "17:37:33"
+    assert descriptions(result, result.links["0"], obs)["Transaction Details"].startswith("Transferred to Self,")
+    assert len(excel_tables(workbook(result))["Enriched Transactions"]) == 2
+    assert len(collect(archive, files)) == 1
+    if imported:
+        assert len(archive.records(digest)) == 1 and len(archive.held(digest)) == 4
+    # Reusing the same cache with another ledger must never reuse its direction.
+    assert collect(archive, files, bank=master(sample()))[-1]["direction"] == "debit"
+    assert len(collect(archive, files, bank=master(sample(2)))) == 1
+    bank["0"]["date"] = "2025-01-02"
+    assert len(collect(archive, files, bank=bank)) == 1
+
+
+def test_unsigned_payment_cannot_move_to_another_bank_row():
+    bank = master(sample(2))
+    bank["1"]["details"] = "UPI/DR/999999999999"
+    items = [observation(direction_from_sbi="0"), observation("b", upi_reference=None)]
+    result = reconcile(bank, items, {"0": "b"})
+    assert result.status("1") == "Unmatched"
+    with pytest.raises(ValueError):
+        reconcile(bank, items, {"1": "a"})

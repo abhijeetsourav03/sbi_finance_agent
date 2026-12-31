@@ -42,6 +42,8 @@ If a file is rejected, check that you chose the right sheet and date format. Try
 3. Optionally enter the last four account digits. This helps only when the payment app identifies the account. Check your selection, tick the confirmation box and click **Compare transactions**.
 4. Expand **Inspect SBI ledger and linked evidence**. Read **UPI description** beside the date. Check unconfirmed candidates in **Review possible matches**. The exported **Enriched Transactions** sheet shows **UPI description** immediately after the original SBI columns. Open **Column guide** for definitions. Use **Filter columns** to narrow results by app or match status. **Clear filters** restores all rows. Filters do not change the saved report.
 
+Paytm sometimes lists **Transferred to Self** without a plus or minus sign. These rows stay on hold at import. During **Compare transactions**, the app uses the direction from SBI only when the date, amount and reference identify one SBI row. The **Processed statements** panel reports how many directions were resolved. Look for **Transferred to Self** in **Review transaction groups**. Existing files work without another upload. Blocked and released funds stay on hold.
+
 | Match | What to do |
 |---|---|
 | Exact | One eligible SBI row and one payment agree on date, amount and direction. References can differ. If either side has several candidates, the app checks references first, then payment details. Check **Transaction evidence** for differences. |
