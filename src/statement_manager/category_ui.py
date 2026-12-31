@@ -7,6 +7,7 @@ from . import sbi_details
 from .categories import assign, assign_split, category_parts, groups, paytm_details, split_amounts
 from .context import bank_values, context_for, folder_cells, review_sources
 from .enrichment import day, rupees
+from .report import enriched_row
 
 
 def descriptions(result, link, obs):
@@ -168,8 +169,8 @@ def review_categories(archive, result, labels, scope, records, account):
             st.caption("Open Review transaction groups below to approve or change the suggestions.")
     if not st.toggle("Review transaction groups"):
         return
-    st.caption("Transaction Details uses Paytm's original text when linked. Other apps use their UPI description. "
-               "Credits and debits stay separate.")
+    st.caption("The table follows Enriched Transactions in workbook order. Scroll horizontally or expand "
+               "the table to see every SBI and UPI field. Amounts are in rupees.")
     include = st.toggle("Include previously categorized transactions")
     choices = groups(result, include)
     if result.suggestions and not include and st.toggle("Group suggestions by category"):
@@ -205,25 +206,19 @@ def review_categories(archive, result, labels, scope, records, account):
             evidence = f"Unconfirmed / {display_source['provider']}"
         elif options:
             evidence = f"Unconfirmed / {len(options)} records to inspect"
-        parsed = sbi_details.parse(row["details"])
-        summary.append({"Date": day(row["date"]), "Amount": rupees(amounts[k]),
+        summary.append({"Date": day(row["date"]), "Amount": rupees(amounts[k]), "SBI ID": k,
                         "Match": result.status(k), "Match reason": result.match_reasons[k],
-                        "UPI evidence": evidence, **descriptions(result, link, display_source),
-                        "SBI narration reference": parsed["sbi_number"], "SBI party text": parsed["sbi_party"],
-                        "SBI remarks": parsed["sbi_remarks"], "SBI ID": k,
-                        "Suggestion": result.suggestions.get(k), "Reason": result.reasons.get(k),
-                        "Provider tag": obs.get("provider_tag"), "Your category": result.categories.get(k),
-                        "Merchant": obs.get("merchant"),
-                        "Counterparty": obs.get("counterparty"), "VPA": obs.get("vpa"),
-                        "App": obs.get("provider")})
+                        "UPI evidence": evidence, **descriptions(result, link, display_source)})
     dates = [r["Date"] for r in summary]
     st.text(f"{len(ids)} transactions / {rupees(sum(amounts.values()))} / {min(dates)} to {max(dates)}")
     if context:
         st.caption("Unconfirmed UPI details are for review only. Multiple possibilities are shown separately in Transaction evidence.")
-    st.dataframe(summary, hide_index=True, column_config={
-        "Match reason": st.column_config.TextColumn(width="large", help="Why SBI and UPI were linked or kept separate."),
-        "Reason": "Category reason",
-    }, alt="SBI movements with matching reasons and UPI details")
+    table = {k: bank_values(enriched_row(result, k)) for k in ids}
+    st.dataframe(list(table.values()), hide_index=True, column_config={
+        "details": st.column_config.TextColumn(width="large"),
+        "UPI description": st.column_config.TextColumn(width="large"),
+        "Evidence": st.column_config.TextColumn(width="large"),
+    }, alt="Enriched Transactions for the selected group")
     token = sha256(repr((scope, group, ids, [result.categories.get(k) for k in ids])).encode()).hexdigest()
     by_id = {r["SBI ID"]: r for r in summary}
     show_evidence(archive, result, records, account, by_id, token)
@@ -233,7 +228,7 @@ def review_categories(archive, result, labels, scope, records, account):
     st.caption(f"Selected {len(selected)} of {len(ids)} / {rupees(sum(amounts[k] for k in selected))}. "
                "Remove any exceptions before saving. Leave uncertain rows unassigned.")
     if len(ids) > 1 and st.toggle("Split by amount", key="split-"+token):
-        review_split(archive, result, labels, token, selected, amounts, by_id)
+        review_split(archive, result, labels, token, selected, amounts, table)
         return
     proposals = {result.suggestions.get(k) for k in selected}
     accept = len(proposals) == 1 and None not in proposals

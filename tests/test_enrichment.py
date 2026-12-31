@@ -407,7 +407,12 @@ def test_tagged_review_in_app(tmp_path, monkeypatch):
     assert any("Paid to Bengaluru metro" in option for s in app.selectbox
                if s.label == "Similar transactions" for option in s.options)
     tables = [frame.value for frame in app.dataframe if "Transaction Details" in frame.value.columns]
-    assert len(tables) == 3
+    group = next(frame.value for frame in app.dataframe if "UPI source count" in frame.value.columns)
+    assert list(group.columns) == headers
+    assert group.iloc[0]["UPI description"] == "Paid to Bengaluru metro"
+    assert group.iloc[0]["Suggested category"] == "Travel"
+    assert group.iloc[0]["debit"] == rupees(1009)
+    assert len(tables) == 2
     assert next(t for t in tables if "Relation" in t.columns)["Relation"].tolist() == ["Exact"]
     for table in tables:
         assert "SBI description" not in table.columns
@@ -607,16 +612,16 @@ def test_paytm_credit_in_group(tmp_path, monkeypatch, text, amount, reference):
     app.button[0].click().run()
     app.toggle[0].set_value(True).run()
     assert not app.exception and not app.error
-    frame = next(f.value for f in app.dataframe if "UPI evidence" in f.value.columns)
+    frame = next(f.value for f in app.dataframe if "UPI source count" in f.value.columns)
     row = frame.iloc[0]
-    assert row["UPI evidence"] == row["Match"] == "Exact"
-    assert "unique remaining pair" in row["Match reason"]
+    assert row["Match"] == "Exact"
+    assert "unique remaining pair" in row["Evidence"]
     checks = next(f.value for f in app.dataframe if "Criterion" in f.value.columns)
     assert list(checks["Criterion"])[:3] == ["Date", "Amount", "Direction"]
     if text.startswith("Transferred"):
         assert "Unsigned self-transfer" in list(checks["Criterion"])
-    assert row["Transaction Details"] == text
-    assert row["UPI reference"] == reference and row["UPI notes"] == "Sample note"
+    assert row["UPI description"] == text
+    assert row["UPI upi_reference"] == reference and row["UPI notes"] == "Sample note"
 
 
 def test_multiple_context_sources_exclude_linked_and_opposite_direction():

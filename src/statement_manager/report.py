@@ -35,17 +35,41 @@ def append(sheet, row, headers):
     sheet.append(cells)
 
 
+def enriched_row(result, key):
+    """Shared workbook and review columns. SBI amounts remain in paise."""
+    bank = result.bank[key]
+    parsed = sbi_details.parse(bank["details"])
+    link = result.links.get(key)
+    payment = result.combined(link[0]) if link else {}
+    differences = result.differences(link[0]) if link else []
+    category = result.categories.get(key)
+    main, sub = category_parts(category)
+    fields = {
+        "UPI description": payment.get("narration"),
+        **{label: parsed[name] for name, (label, _) in sbi_details.COLUMNS.items()},
+        "Match": result.status(key),
+        "Evidence": link[2] if link else None,
+        "Review required": bool((not link and result.choices.get(key)) or differences),
+        "Suggested category": result.suggestions.get(key),
+        "Category evidence": result.reasons.get(key),
+        "Your category": category,
+        "Main category": main,
+        "Subcategory": sub,
+        "UPI source count": len(result.sources[link[0]]) if link else 0,
+        "Source differences": ", ".join(differences) or None,
+        **{"UPI " + field: payment.get(field) for field in LEDGER_FIELDS if field != "narration"},
+    }
+    if bank.keys() & fields.keys():
+        raise ValueError("SBI fields overlap enrichment columns.")
+    return {**bank, **fields}
+
+
 def workbook(result):
     book = Workbook()
     book.remove(book.active)
     columns = list(next(iter(result.bank.values())))
-    extra_fields = [field for field in LEDGER_FIELDS if field != "narration"]
     sbi_labels = [label for label, _ in sbi_details.COLUMNS.values()]
-    headers = columns + ["UPI description", *sbi_labels, "Match", "Evidence", "Review required",
-                         "Suggested category", "Category evidence", "Your category", "Main category",
-                         "Subcategory", "UPI source count", "Source differences"] + ["UPI " + k for k in extra_fields]
-    if len(set(headers)) != len(headers):
-        raise ValueError("SBI fields overlap enrichment columns.")
+    headers = list(enriched_row(result, next(iter(result.bank))))
     for name, labels in [
         ("Enriched Transactions", headers),
         ("Exact Matches", ["transaction_id", "Match", "Evidence"] + LABELS),
@@ -66,29 +90,21 @@ def workbook(result):
         return [Decimal(o[k])/100 if k == "amount_paise" else o[k] for k in FIELDS]
 
     linked = set()
-    for k, row in result.bank.items():
-        original = [Decimal(v)/100 if c in MONEY and v is not None else v or None for c, v in row.items()]
-        parsed = sbi_details.parse(row["details"])
-        parts = [parsed[key] for key in sbi_details.COLUMNS]
-        status = result.status(k)
+    for k in result.bank:
+        row = enriched_row(result, k)
+        for name in ("debit", "credit", "balance"):
+            if row[name] is not None:
+                row[name] = Decimal(row[name])/100
+        status = row["Match"]
         options = result.choices.get(k, {})
-        proof, extra, differences, count = None, [], [], 0
-        description = None
         if k in result.links:
             i, _, proof = result.links[k]
             linked.add(i)
-            combined = result.combined(i)
-            count = len(result.sources[i])
-            differences = result.differences(i)
-            description = combined.get("narration")
-            extra = [combined[field] for field in extra_fields]
             options = {i: proof}
         elif not options:
-            append(book["Unmatched SBI Transactions"], original + parts, columns + sbi_labels)
-        append(book.worksheets[0], original + [
-            description, *parts, status, proof, bool((options and not extra) or differences),
-            result.suggestions.get(k), result.reasons.get(k), result.categories.get(k),
-            *category_parts(result.categories.get(k)), count, ", ".join(differences) or None] + extra, headers)
+            labels = columns + sbi_labels
+            append(book["Unmatched SBI Transactions"], [row[c] for c in labels], labels)
+        append(book.worksheets[0], [row[c] for c in headers], headers)
         for i, evidence in options.items():
             for observation in result.sources[i]:
                 append(book[status + " Matches"], [k, status, evidence] + source(observation), [""]*3 + LABELS)
